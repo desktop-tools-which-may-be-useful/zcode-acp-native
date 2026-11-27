@@ -72,6 +72,7 @@ struct Session {
 struct Prompt {
     acp_id: Value,
     cancelled: bool,
+    turn_id: Option<String>,
 }
 
 pub struct Bridge {
@@ -548,6 +549,7 @@ impl Bridge {
             Prompt {
                 acp_id: id.clone(),
                 cancelled: false,
+                turn_id: None,
             },
         );
         // The response is sent when turn.completed / turn.failed arrives.
@@ -782,6 +784,18 @@ impl Bridge {
     async fn on_session_event(&mut self, session_id: &str, event: &Value) {
         let event_type = event.get("type").and_then(Value::as_str).unwrap_or("");
         let payload = event.get("payload").cloned().unwrap_or(Value::Null);
+        let event_turn = event.get("turnId").and_then(Value::as_str);
+        if let Some(prompt) = self.prompts.get_mut(session_id) {
+            if event_type == "turn.started" {
+                if prompt.turn_id.is_none() {
+                    prompt.turn_id = event_turn.map(str::to_string);
+                }
+            } else if let (Some(active), Some(turn)) = (prompt.turn_id.as_deref(), event_turn) {
+                if active != turn {
+                    return;
+                }
+            }
+        }
         match event_type {
             "session.titleUpdated" => {
                 if let Some(title) = payload.get("title").and_then(Value::as_str) {
@@ -850,12 +864,27 @@ impl Bridge {
                 self.start_user_input(session_id, &payload).await;
             }
             "turn.completed" => {
-                self.finish_prompt(session_id, false, &payload).await;
+                if self.prompt_matches_turn(session_id, event_turn) {
+                    self.finish_prompt(session_id, false, &payload).await;
+                }
             }
             "turn.failed" => {
-                self.finish_prompt(session_id, true, &payload).await;
+                if self.prompt_matches_turn(session_id, event_turn) {
+                    self.finish_prompt(session_id, true, &payload).await;
+                }
             }
             _ => {}
+        }
+    }
+
+    fn prompt_matches_turn(&self, session_id: &str, turn: Option<&str>) -> bool {
+        match (self.prompts.get(session_id), turn) {
+            (Some(prompt), Some(turn)) => prompt
+                .turn_id
+                .as_deref()
+                .map(|active| active == turn)
+                .unwrap_or(true),
+            _ => true,
         }
     }
 
