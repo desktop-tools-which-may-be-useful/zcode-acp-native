@@ -374,6 +374,20 @@ impl ServerGuard {
     }
 }
 
+fn credential_secret(root: &Path) -> Option<PathBuf> {
+    let server_secret = root.join("credentials/credential-secret");
+    if server_secret.is_file() {
+        return Some(server_secret);
+    }
+    let data_base = if root.ends_with(".zcode/server") {
+        root.parent().and_then(Path::parent).unwrap_or(root)
+    } else {
+        root
+    };
+    let shared_secret = data_base.join(".zcode/v2/credential-secret");
+    shared_secret.is_file().then_some(shared_secret)
+}
+
 fn credentials_available(root: &Path) -> bool {
     if root.join("credentials/credentials.json").is_file() {
         return true;
@@ -393,6 +407,13 @@ fn spawn_server_process(root: &Path, binary: &Path, private: bool) -> Result<Chi
         .open(root.join("run/acp-server.log"))?;
     let log_err = log.try_clone()?;
     let mut command = Command::new(binary);
+    if std::env::var_os("ZCODE_CREDENTIAL_SECRET_FILE").is_none()
+        && std::env::var_os("ZCODE_CREDENTIAL_SECRET").is_none()
+    {
+        if let Some(secret) = credential_secret(root) {
+            command.env("ZCODE_CREDENTIAL_SECRET_FILE", secret);
+        }
+    }
     command
         .args(["serve", "--supervisor", "--server-root"])
         .arg(root)
