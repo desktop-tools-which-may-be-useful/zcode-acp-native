@@ -232,6 +232,16 @@ impl ServerGuard {
         ));
         let mut owned = false;
         let mut supervisor_pid = None;
+        if is_healthy(root) && !service_owned {
+            // Adopt an orphaned on-demand server: if no other bridge holds the
+            // shared lock, our last-exit path will clean it up.
+            if let Some(owner) = read_owner(root) {
+                if owner.mode == "ondemand" {
+                    owned = true;
+                    supervisor_pid = Some(owner.supervisor_pid);
+                }
+            }
+        }
         if !is_healthy(root) {
             if service_owned && !take_over {
                 let unit = service_descriptor(root)
