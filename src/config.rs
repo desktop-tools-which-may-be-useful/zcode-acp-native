@@ -28,6 +28,16 @@ pub fn default_root() -> PathBuf {
     home.join(".zcode/server")
 }
 
+pub fn is_our_instance(value: Option<&str>) -> bool {
+    let Some(value) = value else {
+        return false;
+    };
+    let Some((app, instance)) = value.split_once('/') else {
+        return false;
+    };
+    app == "zcode-acp-native" && !instance.is_empty()
+}
+
 pub fn resolve(
     server_root: Option<PathBuf>,
     zcode_server: Option<PathBuf>,
@@ -41,7 +51,11 @@ pub fn resolve(
     let binary = zcode_server
         .or_else(|| env_path("ZCODE_SERVER_BIN"))
         .unwrap_or_else(|| PathBuf::from("zcode-server"));
-    let private = private || env::var_os("MULTI_INSTANCE").is_some_and(|v| !v.is_empty());
+    // The multi-instance launcher exports MULTI_INSTANCE=<app>/<instance> to
+    // everything it starts. A WebMux daemon may itself have been launched from
+    // an unrelated app's sandbox (for example codebuddy-acp/2), and that env
+    // leaks into every ACP child. Only our own app key means private mode.
+    let private = private || is_our_instance(env::var("MULTI_INSTANCE").ok().as_deref());
     let take_over = take_over
         || env::var("ZCODE_ACP_TAKE_OVER")
             .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
@@ -68,4 +82,19 @@ pub fn binary_path(config: &Config) -> PathBuf {
         }
     }
     config.binary.clone()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_our_instance;
+
+    #[test]
+    fn only_our_own_app_key_means_private() {
+        assert!(!is_our_instance(None));
+        assert!(!is_our_instance(Some("codebuddy-acp/2")));
+        assert!(!is_our_instance(Some("zcode-acp/1")));
+        assert!(!is_our_instance(Some("zcode-acp-native")));
+        assert!(is_our_instance(Some("zcode-acp-native/1")));
+        assert!(is_our_instance(Some("zcode-acp-native/8")));
+    }
 }
