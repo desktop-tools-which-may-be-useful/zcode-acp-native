@@ -273,6 +273,19 @@ impl ServerGuard {
     }
 
     async fn ensure_private(root: &Path, binary: &Path) -> Result<Self> {
+        if !is_healthy(root) && !credentials_available(root) {
+            let instance = std::env::var("MULTI_INSTANCE").unwrap_or_default();
+            bail!(
+                "zcode-server at {} has no credentials for {}. Log in once in the same \
+                 instance first: `multi-instance zcode-cli <N> login`.",
+                root.display(),
+                if instance.is_empty() {
+                    "this private root"
+                } else {
+                    &instance
+                }
+            );
+        }
         if is_healthy(root) {
             // An instance-local server from an earlier run; use it, but do
             // not claim ownership (we did not start it).
@@ -359,6 +372,18 @@ impl ServerGuard {
         drop(start);
         drop(last);
     }
+}
+
+fn credentials_available(root: &Path) -> bool {
+    if root.join("credentials/credentials.json").is_file() {
+        return true;
+    }
+    let data_base = if root.ends_with(".zcode/server") {
+        root.parent().and_then(Path::parent).unwrap_or(root)
+    } else {
+        root
+    };
+    data_base.join(".zcode/v2/credentials.json").is_file()
 }
 
 fn spawn_server_process(root: &Path, binary: &Path, private: bool) -> Result<Child> {
