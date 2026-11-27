@@ -81,6 +81,31 @@ Multi-instance (the `MULTI_INSTANCE` variable is set by the launcher):
 multi-instance zcode-acp-native 2
 ```
 
+## Nix
+
+The repository has a flake:
+
+```bash
+nix build .#zcode-acp-native
+```
+
+For NixOS, `nix/module.nix` (also exported as `nixosModules.default`) only
+installs the binaries and pins the server path/root. It does **not** create a
+systemd unit; the on-demand lifecycle belongs to the bridge.
+
+```nix
+modules.zcode-acp-native = {
+  enable = true;
+  package = inputs.zcode-acp-native.packages.${system}.default;
+  serverPackage = nur-DataEraserC.legacyPackages.${system}.zcode-server;
+  # serverRoot = "/home/me/.zcode/server";  # default anyway
+  # takeOver = false;
+};
+```
+
+The same source is vendored in `nur-packages` as `zcode-acp-native` until the
+repository is published.
+
 ## ACP surface
 
 Implemented: `initialize`, `session/new`, `session/load`, `session/resume`,
