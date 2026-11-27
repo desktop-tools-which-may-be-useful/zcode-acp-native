@@ -1,0 +1,1468 @@
+//! ACP (Agent Client Protocol) over newline-delimited JSON-RPC on stdio.
+//!
+//! Implements the subset WebMux uses: initialize, session/new, load, resume,
+//! list, close, prompt, cancel, set_config_option, plus agent→client
+//! `session/request_permission` and `elicitation/create`.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use anyhow::{anyhow, Result};
+use serde_json::{json, Value};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::sync::{mpsc, oneshot};
+use uuid::Uuid;
+
+use crate::rpc::{Event, ZcodeClient};
+
+const PROMPT_CANCEL_GRACE: Duration = Duration::from_secs(8);
+const CLIENT_REQUEST_TIMEOUT: Duration = Duration::from_secs(600);
+
+type ClientPending = Arc<Mutex<HashMap<i64, oneshot::Sender<Result<Value, Value>>>>>;
+
+pub enum Inbound {
+    Message(Value),
+    CancelTimeout(String),
+    Eof,
+}
+
+#[derive(Clone)]
+struct Requester {
+    pending: ClientPending,
+    out: mpsc::UnboundedSender<Value>,
+    next_id: Arc<AtomicI64>,
+}
+
+impl Requester {
+    async fn request(&self, method: &str, params: Value) -> Result<Value, Value> {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let (sender, receiver) = oneshot::channel();
+        self.pending.lock().unwrap().insert(id, sender);
+        let message = json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": method,
+            "params": params,
+        });
+        if self.out.send(message).is_err() {
+            self.pending.lock().unwrap().remove(&id);
+            return Err(json!({"code": -32603, "message": "client connection closed"}));
+        }
+        match tokio::time::timeout(CLIENT_REQUEST_TIMEOUT, receiver).await {
+            Ok(Ok(result)) => result,
+            Ok(Err(_)) => Err(json!({"code": -32603, "message": "client request cancelled"})),
+            Err(_) => {
+                self.pending.lock().unwrap().remove(&id);
+                Err(json!({"code": -32603, "message": "client request timed out"}))
+            }
+        }
+    }
+}
+
+struct Session {
+    workspace: String,
+    config: Vec<Value>,
+    modes: Value,
+    listen_id: u64,
+    model_defaults: HashMap<String, String>,
+}
+
+struct Prompt {
+    acp_id: Value,
+    cancelled: bool,
+}
+
+pub struct Bridge {
+    client: Arc<ZcodeClient>,
+    out: mpsc::UnboundedSender<Value>,
+    requester: Requester,
+    sessions: HashMap<String, Session>,
+    listen_sessions: HashMap<u64, String>,
+    prompts: HashMap<String, Prompt>,
+    project_by_root: HashMap<String, String>,
+    inbound: mpsc::UnboundedSender<Inbound>,
+}
+
+impl Bridge {
+    pub fn new(
+        client: Arc<ZcodeClient>,
+        out: mpsc::UnboundedSender<Value>,
+        inbound: mpsc::UnboundedSender<Inbound>,
+    ) -> Self {
+        let pending: ClientPending = Arc::new(Mutex::new(HashMap::new()));
+        Self {
+            client,
+            out: out.clone(),
+            requester: Requester {
+                pending,
+                out,
+                next_id: Arc::new(AtomicI64::new(1)),
+            },
+            sessions: HashMap::new(),
+            listen_sessions: HashMap::new(),
+            prompts: HashMap::new(),
+            project_by_root: HashMap::new(),
+            inbound,
+        }
+    }
+
+    fn reply_ok(&self, id: &Value, result: Value) {
+        let _ = self.out.send(json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "result": result,
+        }));
+    }
+
+    fn reply_err(&self, id: &Value, code: i64, message: impl Into<String>) {
+        let message = message.into();
+        let _ = self.out.send(json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "error": { "code": code, "message": message },
+        }));
+        eprintln!("[zcode-acp-native] error: {message}");
+    }
+
+    fn update(&self, session_id: &str, update: Value) {
+        let _ = self.out.send(json!({
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": { "sessionId": session_id, "update": update },
+        }));
+    }
+
+    pub async fn on_message(&mut self, message: Value) {
+        let id = message.get("id").cloned();
+        let method = message
+            .get("method")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+
+        // Response to an agent→client request.
+        if method.is_none() {
+            if let Some(id) = id.as_ref().and_then(Value::as_i64) {
+                let sender = self.requester.pending.lock().unwrap().remove(&id);
+                if let Some(sender) = sender {
+                    let result = if let Some(error) = message.get("error") {
+                        Err(error.clone())
+                    } else {
+                        Ok(message.get("result").cloned().unwrap_or(Value::Null))
+                    };
+                    let _ = sender.send(result);
+                }
+            }
+            return;
+        }
+        let method = method.unwrap();
+        let params = message.get("params").cloned().unwrap_or(Value::Null);
+
+        if id.is_none() {
+            self.on_notification(&method, params).await;
+            return;
+        }
+        let id = id.unwrap();
+        if let Err(error) = self.on_request(&method, params, &id).await {
+            self.reply_err(&id, -32000, error.to_string());
+        }
+    }
+
+    async fn on_notification(&mut self, method: &str, params: Value) {
+        match method {
+            "session/cancel" => {
+                let Some(session_id) = params.get("sessionId").and_then(Value::as_str) else {
+                    return;
+                };
+                self.cancel_prompt(session_id).await;
+            }
+            "$/cancel_request" => {
+                let request_id = params.get("requestId").cloned().unwrap_or(Value::Null);
+                let session_id = self
+                    .prompts
+                    .iter()
+                    .find(|(_, prompt)| prompt.acp_id == request_id)
+                    .map(|(session, _)| session.clone());
+                if let Some(session_id) = session_id {
+                    self.cancel_prompt(&session_id).await;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    async fn on_request(&mut self, method: &str, params: Value, id: &Value) -> Result<()> {
+        match method {
+            "initialize" => {
+                self.reply_ok(
+                    id,
+                    json!({
+                        "protocolVersion": 1,
+                        "agentInfo": {
+                            "name": "zcode-acp-native",
+                            "title": "ZCode",
+                            "version": env!("CARGO_PKG_VERSION"),
+                        },
+                        "agentCapabilities": {
+                            "loadSession": true,
+                            "promptCapabilities": {
+                                "image": false,
+                                "audio": false,
+                                "embeddedContext": true,
+                            },
+                            "sessionCapabilities": {
+                                "list": {},
+                                "resume": {},
+                                "close": {},
+                            },
+                        },
+                    }),
+                );
+                Ok(())
+            }
+            "session/new" => self.session_new(params, id).await,
+            "session/load" => self.session_load(params, id, true).await,
+            "session/resume" => self.session_load(params, id, false).await,
+            "session/list" => self.session_list(params, id).await,
+            "session/close" => self.session_close(params, id).await,
+            "session/prompt" => self.session_prompt(params, id).await,
+            "session/set_config_option" => self.set_config_option(params, id).await,
+            "session/cancel" => {
+                // Tolerate the request form as well as the notification form.
+                if let Some(session_id) = params.get("sessionId").and_then(Value::as_str) {
+                    self.cancel_prompt(session_id).await;
+                }
+                self.reply_ok(id, Value::Null);
+                Ok(())
+            }
+            other => Err(anyhow!("method not found: {other}")),
+        }
+    }
+
+    async fn ensure_project(&mut self, cwd: &str) -> Result<String> {
+        if let Some(project) = self.project_by_root.get(cwd) {
+            return Ok(project.clone());
+        }
+        let projects = self
+            .client
+            .call(
+                "project",
+                "readProjects",
+                vec![json!({})],
+                Duration::from_secs(15),
+            )
+            .await
+            .map_err(|error| anyhow!("project.readProjects: {error}"))?;
+        let found = projects
+            .as_array()
+            .and_then(|projects| {
+                projects.iter().find(|project| {
+                    project.get("deleted").and_then(Value::as_bool) != Some(true)
+                        && project
+                            .get("roots")
+                            .and_then(Value::as_array)
+                            .map(|roots| {
+                                roots.iter().any(|root| {
+                                    root.get("rootPath").and_then(Value::as_str) == Some(cwd)
+                                })
+                            })
+                            .unwrap_or(false)
+                })
+            })
+            .and_then(|project| project.get("id").and_then(Value::as_str))
+            .map(str::to_string);
+        if let Some(project) = found {
+            self.project_by_root
+                .insert(cwd.to_string(), project.clone());
+            return Ok(project);
+        }
+        let name = std::path::Path::new(cwd)
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "workspace".to_string());
+        let created = self
+            .client
+            .call(
+                "project",
+                "saveProject",
+                vec![json!({ "name": name, "defaultName": name, "roots": [cwd] })],
+                Duration::from_secs(15),
+            )
+            .await
+            .map_err(|error| anyhow!("project.saveProject: {error}"))?;
+        let id = created
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| anyhow!("project.saveProject returned no id"))?
+            .to_string();
+        self.project_by_root.insert(cwd.to_string(), id.clone());
+        Ok(id)
+    }
+
+    async fn session_new(&mut self, params: Value, id: &Value) -> Result<()> {
+        let cwd = params
+            .get("cwd")
+            .and_then(Value::as_str)
+            .ok_or_else(|| anyhow!("session/new: missing cwd"))?
+            .to_string();
+        let project_id = self.ensure_project(&cwd).await?;
+        let snapshot = self
+            .client
+            .call(
+                "zcode-agent",
+                "createSession",
+                vec![json!({
+                    "workspacePath": cwd,
+                    "projectId": project_id,
+                    "titleGenerationEnabled": false,
+                })],
+                Duration::from_secs(60),
+            )
+            .await
+            .map_err(|error| anyhow!("createSession: {error}"))?;
+        let session_id = snapshot
+            .get("session")
+            .and_then(|session| session.get("sessionId"))
+            .and_then(Value::as_str)
+            .ok_or_else(|| anyhow!("createSession returned no sessionId"))?
+            .to_string();
+        let modes = modes_from_snapshot(&snapshot);
+        let config = config_from_snapshot(&snapshot);
+        let model_defaults = model_defaults(&snapshot);
+        let listen_id = self.subscribe(&cwd, &session_id).await?;
+        self.sessions.insert(
+            session_id.clone(),
+            Session {
+                workspace: cwd,
+                config: config.clone(),
+                modes: modes.clone(),
+                listen_id,
+                model_defaults,
+            },
+        );
+        self.reply_ok(
+            id,
+            json!({
+                "sessionId": session_id,
+                "modes": modes,
+                "configOptions": config,
+            }),
+        );
+        Ok(())
+    }
+
+    async fn session_load(&mut self, params: Value, id: &Value, replay: bool) -> Result<()> {
+        let session_id = params
+            .get("sessionId")
+            .and_then(Value::as_str)
+            .ok_or_else(|| anyhow!("missing sessionId"))?
+            .to_string();
+        let cwd = params
+            .get("cwd")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .or_else(|| self.sessions.get(&session_id).map(|s| s.workspace.clone()))
+            .ok_or_else(|| anyhow!("missing cwd"))?;
+
+        let resumed = self
+            .client
+            .call(
+                "zcode-agent",
+                "resumeSession",
+                vec![json!({ "workspacePath": cwd, "sessionId": session_id })],
+                Duration::from_secs(60),
+            )
+            .await;
+        let snapshot = match resumed {
+            Ok(snapshot) => Some(snapshot),
+            Err(error) => {
+                // `resume` can reject an already-active session; history reads
+                // still work, so log and continue.
+                eprintln!("[zcode-acp-native] resumeSession: {error}");
+                None
+            }
+        };
+
+        if replay {
+            match self
+                .client
+                .call(
+                    "zcode-agent",
+                    "readSessionMessages",
+                    vec![json!({ "workspacePath": cwd, "sessionId": session_id })],
+                    Duration::from_secs(60),
+                )
+                .await
+            {
+                Ok(messages) => self.replay_messages(&session_id, &messages),
+                Err(error) => eprintln!("[zcode-acp-native] readSessionMessages: {error}"),
+            }
+        }
+
+        let modes = snapshot
+            .as_ref()
+            .map(modes_from_snapshot)
+            .unwrap_or_else(default_modes);
+        let config = snapshot
+            .as_ref()
+            .map(config_from_snapshot)
+            .unwrap_or_default();
+        let model_defaults = snapshot.as_ref().map(model_defaults).unwrap_or_default();
+        let listen_id = self.subscribe(&cwd, &session_id).await?;
+        self.sessions.insert(
+            session_id.clone(),
+            Session {
+                workspace: cwd,
+                config: config.clone(),
+                modes: modes.clone(),
+                listen_id,
+                model_defaults,
+            },
+        );
+        self.reply_ok(id, json!({ "modes": modes, "configOptions": config }));
+        Ok(())
+    }
+
+    async fn session_list(&mut self, params: Value, id: &Value) -> Result<()> {
+        let cwd = params.get("cwd").and_then(Value::as_str).unwrap_or("");
+        if cwd.is_empty() {
+            self.reply_ok(id, json!({ "sessions": [] }));
+            return Ok(());
+        }
+        let sessions = self
+            .client
+            .call(
+                "zcode-agent",
+                "listSessions",
+                vec![json!({ "workspacePath": cwd, "limit": 200 })],
+                Duration::from_secs(30),
+            )
+            .await
+            .map_err(|error| anyhow!("listSessions: {error}"))?;
+        let items: Vec<Value> = sessions
+            .as_array()
+            .map(|sessions| {
+                sessions
+                    .iter()
+                    .map(|session| {
+                        json!({
+                            "sessionId": session.get("sessionId").cloned().unwrap_or(Value::Null),
+                            "cwd": session
+                                .get("workspace")
+                                .and_then(|workspace| workspace.get("workspacePath"))
+                                .cloned()
+                                .unwrap_or_else(|| json!(cwd)),
+                            "title": session.get("title").cloned().unwrap_or(Value::Null),
+                            "updatedAt": iso_time(
+                                session.get("updatedAt").and_then(Value::as_i64).unwrap_or(0)
+                            ),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        self.reply_ok(id, json!({ "sessions": items }));
+        Ok(())
+    }
+
+    async fn session_close(&mut self, params: Value, id: &Value) -> Result<()> {
+        let session_id = params
+            .get("sessionId")
+            .and_then(Value::as_str)
+            .ok_or_else(|| anyhow!("session/close: missing sessionId"))?
+            .to_string();
+        let workspace = self
+            .sessions
+            .get(&session_id)
+            .map(|session| session.workspace.clone());
+        if let Some(workspace) = workspace {
+            let _ = self
+                .client
+                .call(
+                    "zcode-agent",
+                    "closeSession",
+                    vec![json!({ "workspacePath": workspace, "sessionId": session_id })],
+                    Duration::from_secs(15),
+                )
+                .await;
+        }
+        if let Some(session) = self.sessions.remove(&session_id) {
+            self.listen_sessions.remove(&session.listen_id);
+            let _ = self.client.unsubscribe(session.listen_id).await;
+        }
+        self.prompts.remove(&session_id);
+        self.reply_ok(id, Value::Null);
+        Ok(())
+    }
+
+    async fn session_prompt(&mut self, params: Value, id: &Value) -> Result<()> {
+        let session_id = params
+            .get("sessionId")
+            .and_then(Value::as_str)
+            .ok_or_else(|| anyhow!("session/prompt: missing sessionId"))?
+            .to_string();
+        if self.prompts.contains_key(&session_id) {
+            return Err(anyhow!("a prompt is already running for this session"));
+        }
+        let Some(session) = self.sessions.get(&session_id) else {
+            return Err(anyhow!("unknown session: {session_id}"));
+        };
+        let workspace = session.workspace.clone();
+        let content = prompt_text(&params);
+        if content.is_empty() {
+            return Err(anyhow!("session/prompt: empty prompt"));
+        }
+
+        // A stopped resident runtime needs a reload before it accepts input.
+        let _ = self
+            .client
+            .call(
+                "zcode-agent",
+                "ensureSessionReady",
+                vec![json!({ "workspacePath": workspace, "sessionId": session_id })],
+                Duration::from_secs(30),
+            )
+            .await;
+
+        let result = self
+            .client
+            .call(
+                "zcode-agent",
+                "sendPrompt",
+                vec![json!({
+                    "workspacePath": workspace,
+                    "sessionId": session_id,
+                    "inputId": Uuid::new_v4().to_string(),
+                    "content": content,
+                })],
+                Duration::from_secs(30),
+            )
+            .await
+            .map_err(|error| anyhow!("sendPrompt: {error}"))?;
+        if result.get("accepted").and_then(Value::as_bool) == Some(false) {
+            return Err(anyhow!("prompt was not accepted"));
+        }
+        self.prompts.insert(
+            session_id.clone(),
+            Prompt {
+                acp_id: id.clone(),
+                cancelled: false,
+            },
+        );
+        // The response is sent when turn.completed / turn.failed arrives.
+        Ok(())
+    }
+
+    async fn cancel_prompt(&mut self, session_id: &str) {
+        let Some(prompt) = self.prompts.get_mut(session_id) else {
+            return;
+        };
+        prompt.cancelled = true;
+        let Some(workspace) = self
+            .sessions
+            .get(session_id)
+            .map(|session| session.workspace.clone())
+        else {
+            return;
+        };
+        let _ = self
+            .client
+            .call(
+                "zcode-agent",
+                "stopSessionRuntime",
+                vec![json!({ "workspacePath": workspace, "sessionId": session_id })],
+                Duration::from_secs(15),
+            )
+            .await;
+        self.spawn_cancel_timeout(session_id);
+    }
+
+    fn spawn_cancel_timeout(&self, session_id: &str) {
+        let inbound = self.inbound.clone();
+        let session_id = session_id.to_string();
+        tokio::spawn(async move {
+            tokio::time::sleep(PROMPT_CANCEL_GRACE).await;
+            let _ = inbound.send(Inbound::CancelTimeout(session_id));
+        });
+    }
+
+    async fn set_config_option(&mut self, params: Value, id: &Value) -> Result<()> {
+        let session_id = params
+            .get("sessionId")
+            .and_then(Value::as_str)
+            .ok_or_else(|| anyhow!("set_config_option: missing sessionId"))?
+            .to_string();
+        let config_id = params
+            .get("configId")
+            .and_then(Value::as_str)
+            .ok_or_else(|| anyhow!("set_config_option: missing configId"))?;
+        let value = params
+            .get("value")
+            .cloned()
+            .ok_or_else(|| anyhow!("set_config_option: missing value"))?;
+        let Some(session) = self.sessions.get(&session_id) else {
+            return Err(anyhow!("unknown session: {session_id}"));
+        };
+        let workspace = session.workspace.clone();
+
+        let result = match config_id {
+            "model" => {
+                let text = value.as_str().unwrap_or_default();
+                let (provider, model) = text
+                    .split_once('\\')
+                    .ok_or_else(|| anyhow!("invalid model value: {text}"))?;
+                let level = session
+                    .model_defaults
+                    .get(text)
+                    .cloned()
+                    .or_else(|| {
+                        session
+                            .config
+                            .iter()
+                            .find(|option| {
+                                option.get("id").and_then(Value::as_str) == Some("thought")
+                            })
+                            .and_then(|option| option.get("currentValue"))
+                            .and_then(Value::as_str)
+                            .map(str::to_string)
+                    })
+                    .unwrap_or_else(|| "max".to_string());
+                self.client
+                    .call(
+                        "zcode-agent",
+                        "setModel",
+                        vec![json!({
+                            "workspacePath": workspace,
+                            "sessionId": session_id,
+                            "model": {
+                                "providerId": provider,
+                                "modelId": model,
+                                "options": { "reasoningLevel": level },
+                            },
+                            "persistAsWorkspaceLastUsed": true,
+                        })],
+                        Duration::from_secs(30),
+                    )
+                    .await
+            }
+            "thought" => {
+                self.client
+                    .call(
+                        "zcode-agent",
+                        "setThoughtLevel",
+                        vec![json!({
+                            "workspacePath": workspace,
+                            "sessionId": session_id,
+                            "thoughtLevel": value,
+                            "persistAsWorkspaceLastUsed": true,
+                        })],
+                        Duration::from_secs(30),
+                    )
+                    .await
+            }
+            "mode" => {
+                self.client
+                    .call(
+                        "zcode-agent",
+                        "setMode",
+                        vec![json!({
+                            "workspacePath": workspace,
+                            "sessionId": session_id,
+                            "mode": value,
+                        })],
+                        Duration::from_secs(30),
+                    )
+                    .await
+            }
+            other => return Err(anyhow!("unsupported config option: {other}")),
+        };
+
+        match result {
+            Ok(snapshot) => {
+                let config = config_from_snapshot(&snapshot);
+                if let Some(session) = self.sessions.get_mut(&session_id) {
+                    if !config.is_empty() {
+                        session.config = config.clone();
+                    }
+                }
+                let config = self
+                    .sessions
+                    .get(&session_id)
+                    .map(|session| session.config.clone())
+                    .unwrap_or_default();
+                self.reply_ok(id, json!({ "configOptions": config }));
+            }
+            Err(error) => return Err(anyhow!("set_config_option: {error}")),
+        }
+        Ok(())
+    }
+
+    async fn subscribe(&mut self, workspace: &str, session_id: &str) -> Result<u64> {
+        if let Some(session) = self.sessions.get(session_id) {
+            return Ok(session.listen_id);
+        }
+        let listen_id = self
+            .client
+            .listen(
+                "zcode-agent",
+                "onDynamicSessionEvent",
+                json!({
+                    "workspacePath": workspace,
+                    "sessionId": session_id,
+                    "deliveryKind": "desktop-continuous",
+                    "includeSnapshot": false,
+                }),
+            )
+            .await
+            .map_err(|error| anyhow!("subscribe: {error}"))?;
+        self.listen_sessions
+            .insert(listen_id, session_id.to_string());
+        Ok(listen_id)
+    }
+
+    pub async fn on_event(&mut self, event: Event) {
+        match event {
+            Event::Closed => {
+                eprintln!("[zcode-acp-native] zcode-server connection closed");
+            }
+            Event::Error { listen_id, value } => {
+                eprintln!("[zcode-acp-native] event {listen_id} error: {value}");
+            }
+            Event::Data { listen_id, value } => {
+                let Some(session_id) = self.listen_sessions.get(&listen_id).cloned() else {
+                    return;
+                };
+                self.on_envelope(&session_id, value).await;
+            }
+        }
+    }
+
+    async fn on_envelope(&mut self, session_id: &str, value: Value) {
+        match value.get("type").and_then(Value::as_str) {
+            Some("session.event") => {
+                if let Some(event) = value.get("event") {
+                    self.on_session_event(session_id, event).await;
+                }
+            }
+            Some("state.updated") => {
+                if let Some(notification) = value.get("notification") {
+                    self.on_state_updated(session_id, notification);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn on_state_updated(&mut self, session_id: &str, notification: &Value) {
+        let patch = notification.get("patch").unwrap_or(&Value::Null);
+        let mode = patch
+            .get("mode")
+            .and_then(|mode| mode.get("current"))
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        let Some(mode) = mode else {
+            return;
+        };
+        if let Some(session) = self.sessions.get_mut(session_id) {
+            session.modes = json!({
+                "currentModeId": mode,
+                "availableModes": default_modes()["availableModes"].clone(),
+            });
+        }
+        self.update(
+            session_id,
+            json!({
+                "sessionUpdate": "current_mode_update",
+                "currentModeId": mode,
+            }),
+        );
+    }
+
+    async fn on_session_event(&mut self, session_id: &str, event: &Value) {
+        let event_type = event.get("type").and_then(Value::as_str).unwrap_or("");
+        let payload = event.get("payload").cloned().unwrap_or(Value::Null);
+        match event_type {
+            "session.titleUpdated" => {
+                if let Some(title) = payload.get("title").and_then(Value::as_str) {
+                    self.update(
+                        session_id,
+                        json!({
+                            "sessionUpdate": "session_info_update",
+                            "title": title,
+                            "updatedAt": chrono::Utc::now().to_rfc3339(),
+                        }),
+                    );
+                }
+            }
+            "model.streaming" => {
+                let kind = payload.get("kind").and_then(Value::as_str).unwrap_or("");
+                let delta = payload.get("delta").and_then(Value::as_str).unwrap_or("");
+                if delta.is_empty() {
+                    return;
+                }
+                let message_id = payload.get("assistantMessageId").cloned();
+                let update_kind = match kind {
+                    "text_delta" => "agent_message_chunk",
+                    "reasoning_delta" => "agent_thought_chunk",
+                    _ => return,
+                };
+                let mut update = json!({
+                    "sessionUpdate": update_kind,
+                    "content": { "type": "text", "text": delta },
+                });
+                if let Some(message_id) = message_id {
+                    update["messageId"] = message_id;
+                }
+                self.update(session_id, update);
+            }
+            "tool.updated" => {
+                for update in tool_updates(&payload) {
+                    self.update(session_id, update);
+                }
+            }
+            "session.updated" => {
+                if let Some(usage) = payload.get("usage") {
+                    let used = usage
+                        .get("inputTokens")
+                        .and_then(Value::as_i64)
+                        .unwrap_or(0);
+                    let size = payload
+                        .get("contextWindow")
+                        .and_then(Value::as_i64)
+                        .unwrap_or(0);
+                    if used > 0 && size > 0 {
+                        self.update(
+                            session_id,
+                            json!({
+                                "sessionUpdate": "usage_update",
+                                "used": used,
+                                "size": size,
+                            }),
+                        );
+                    }
+                }
+            }
+            "permission.request" => {
+                self.start_permission(session_id, &payload).await;
+            }
+            "userInput.request" => {
+                self.start_user_input(session_id, &payload).await;
+            }
+            "turn.completed" => {
+                self.finish_prompt(session_id, false, &payload).await;
+            }
+            "turn.failed" => {
+                self.finish_prompt(session_id, true, &payload).await;
+            }
+            _ => {}
+        }
+    }
+
+    async fn finish_prompt(&mut self, session_id: &str, failed: bool, payload: &Value) {
+        let Some(prompt) = self.prompts.remove(session_id) else {
+            return;
+        };
+        if prompt.cancelled {
+            self.reply_ok(&prompt.acp_id, json!({ "stopReason": "cancelled" }));
+            return;
+        }
+        if failed {
+            let message = payload
+                .get("error")
+                .and_then(|error| error.get("message"))
+                .and_then(Value::as_str)
+                .or_else(|| payload.get("resultType").and_then(Value::as_str))
+                .unwrap_or("turn failed");
+            self.reply_err(&prompt.acp_id, -32000, message);
+            return;
+        }
+        let stop_reason = match payload.get("resultType").and_then(Value::as_str) {
+            Some("max_tokens") => "max_tokens",
+            Some("refusal") => "refusal",
+            _ => "end_turn",
+        };
+        self.reply_ok(&prompt.acp_id, json!({ "stopReason": stop_reason }));
+    }
+
+    async fn start_permission(&self, session_id: &str, payload: &Value) {
+        let request = payload
+            .get("request")
+            .cloned()
+            .unwrap_or_else(|| payload.clone());
+        let request_id = request
+            .get("requestId")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let workspace = match self.sessions.get(session_id) {
+            Some(session) => session.workspace.clone(),
+            None => return,
+        };
+        let options: Vec<Value> = request
+            .get("options")
+            .and_then(Value::as_array)
+            .map(|options| {
+                options
+                    .iter()
+                    .map(|option| {
+                        json!({
+                            "optionId": option.get("optionId").cloned().unwrap_or(Value::Null),
+                            "name": option.get("name").cloned().unwrap_or(Value::Null),
+                            "kind": option.get("kind").cloned().unwrap_or(Value::Null),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let tool_call = json!({
+            "toolCallId": request.get("toolCallId").cloned().unwrap_or_else(|| json!(request_id)),
+            "title": request.get("toolName").cloned().unwrap_or_else(|| json!("Permission required")),
+            "kind": "other",
+            "status": "pending",
+            "rawInput": request.get("input").cloned().unwrap_or(Value::Null),
+        });
+        let params = json!({
+            "sessionId": session_id,
+            "toolCall": tool_call,
+            "options": options.clone(),
+        });
+        let request_id_for_reply = request_id.clone();
+        let requester = self.requester.clone();
+        let client = Arc::clone(&self.client);
+        let session_id = session_id.to_string();
+        tokio::spawn(async move {
+            let selected = match requester
+                .request("session/request_permission", params)
+                .await
+            {
+                Ok(result) => {
+                    let outcome = result.get("outcome").cloned().unwrap_or(Value::Null);
+                    if outcome.get("outcome").and_then(Value::as_str) == Some("cancelled") {
+                        None
+                    } else {
+                        outcome
+                            .get("optionId")
+                            .and_then(Value::as_str)
+                            .map(str::to_string)
+                    }
+                }
+                Err(error) => {
+                    eprintln!("[zcode-acp-native] permission request failed: {error}");
+                    None
+                }
+            };
+            let option_id = selected.unwrap_or_else(|| deny_option(&options));
+            let _ = client
+                .call(
+                    "zcode-task",
+                    "respondPermission",
+                    vec![json!({
+                        "taskId": session_id,
+                        "workspacePath": workspace,
+                        "requestId": request_id_for_reply,
+                        "optionId": option_id,
+                    })],
+                    Duration::from_secs(15),
+                )
+                .await;
+        });
+    }
+
+    async fn start_user_input(&self, session_id: &str, payload: &Value) {
+        let request = payload
+            .get("request")
+            .cloned()
+            .unwrap_or_else(|| payload.clone());
+        let request_id = request
+            .get("requestId")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let workspace = match self.sessions.get(session_id) {
+            Some(session) => session.workspace.clone(),
+            None => return,
+        };
+        let question = request
+            .get("questions")
+            .and_then(Value::as_array)
+            .and_then(|questions| questions.first())
+            .cloned();
+        let Some(question) = question else {
+            // Non-form input (e.g. plan approval without questions): decline
+            // rather than leave the turn waiting forever.
+            let client = Arc::clone(&self.client);
+            let session_id = session_id.to_string();
+            tokio::spawn(async move {
+                let _ = client
+                    .call(
+                        "zcode-task",
+                        "respondElicitation",
+                        vec![json!({
+                            "taskId": session_id,
+                            "workspacePath": workspace,
+                            "requestId": request_id,
+                            "action": "decline",
+                        })],
+                        Duration::from_secs(15),
+                    )
+                    .await;
+            });
+            return;
+        };
+        let text = question
+            .get("question")
+            .and_then(Value::as_str)
+            .unwrap_or("Input required")
+            .to_string();
+        let header = question
+            .get("header")
+            .and_then(Value::as_str)
+            .unwrap_or(&text)
+            .to_string();
+        let labels: Vec<Value> = question
+            .get("options")
+            .and_then(Value::as_array)
+            .map(|options| {
+                options
+                    .iter()
+                    .filter_map(|option| option.get("label").cloned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let property = if labels.is_empty() {
+            json!({ "type": "string", "title": header })
+        } else {
+            json!({ "type": "string", "title": header, "enum": labels })
+        };
+        let params = json!({
+            "mode": "form",
+            "sessionId": session_id,
+            "message": text,
+            "requestedSchema": {
+                "type": "object",
+                "properties": { "answer": property },
+                "required": ["answer"],
+            },
+        });
+        let requester = self.requester.clone();
+        let client = Arc::clone(&self.client);
+        let session_id = session_id.to_string();
+        tokio::spawn(async move {
+            let response = requester.request("elicitation/create", params).await;
+            let (action, answer) = match response {
+                Ok(result) => {
+                    let action = result
+                        .get("action")
+                        .and_then(Value::as_str)
+                        .unwrap_or("decline")
+                        .to_string();
+                    let answer = result
+                        .get("content")
+                        .and_then(|content| content.get("answer"))
+                        .and_then(Value::as_str)
+                        .map(str::to_string);
+                    (action, answer)
+                }
+                Err(error) => {
+                    eprintln!("[zcode-acp-native] elicitation failed: {error}");
+                    ("decline".to_string(), None)
+                }
+            };
+            let mut params = json!({
+                "taskId": session_id,
+                "workspacePath": workspace,
+                "requestId": request_id,
+                "action": action,
+            });
+            if let Some(answer) = answer {
+                let mut answers = serde_json::Map::new();
+                answers.insert(text.clone(), json!(answer));
+                params["content"] = json!({ "answers": answers });
+            }
+            let _ = client
+                .call(
+                    "zcode-task",
+                    "respondElicitation",
+                    vec![params],
+                    Duration::from_secs(15),
+                )
+                .await;
+        });
+    }
+
+    fn replay_messages(&self, session_id: &str, messages: &Value) {
+        let Some(messages) = messages.as_array() else {
+            return;
+        };
+        for message in messages {
+            let role = message
+                .get("info")
+                .and_then(|info| info.get("role"))
+                .and_then(Value::as_str)
+                .unwrap_or("assistant");
+            let kind = if role == "user" {
+                "user_message_chunk"
+            } else {
+                "agent_message_chunk"
+            };
+            let message_id = message.get("info").and_then(|info| info.get("id")).cloned();
+            let Some(parts) = message.get("parts").and_then(Value::as_array) else {
+                continue;
+            };
+            for part in parts {
+                match part.get("type").and_then(Value::as_str) {
+                    Some("text") => {
+                        let Some(text) = part.get("text").and_then(Value::as_str) else {
+                            continue;
+                        };
+                        let mut update = json!({
+                            "sessionUpdate": kind,
+                            "content": { "type": "text", "text": text },
+                        });
+                        if let Some(message_id) = message_id.clone() {
+                            update["messageId"] = message_id;
+                        }
+                        self.update(session_id, update);
+                    }
+                    Some("tool") => {
+                        let call_id = part
+                            .get("callID")
+                            .or_else(|| part.get("callId"))
+                            .and_then(Value::as_str)
+                            .unwrap_or("tool");
+                        let title = part.get("tool").and_then(Value::as_str).unwrap_or("tool");
+                        let status = part
+                            .get("state")
+                            .and_then(|state| state.get("status"))
+                            .and_then(Value::as_str)
+                            .unwrap_or("completed");
+                        self.update(
+                            session_id,
+                            json!({
+                                "sessionUpdate": "tool_call",
+                                "toolCallId": call_id,
+                                "title": title,
+                                "kind": "other",
+                                "status": if status == "running" { "in_progress" } else { status },
+                            }),
+                        );
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
+fn prompt_text(params: &Value) -> String {
+    params
+        .get("prompt")
+        .and_then(Value::as_array)
+        .map(|blocks| {
+            blocks
+                .iter()
+                .filter(|block| block.get("type").and_then(Value::as_str) == Some("text"))
+                .filter_map(|block| block.get("text").and_then(Value::as_str))
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .unwrap_or_default()
+}
+
+fn tool_updates(payload: &Value) -> Vec<Value> {
+    let call_id = payload
+        .get("toolCallId")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if call_id.is_empty() {
+        return Vec::new();
+    }
+    match payload.get("kind").and_then(Value::as_str).unwrap_or("") {
+        "scheduled" => vec![json!({
+            "sessionUpdate": "tool_call",
+            "toolCallId": call_id,
+            "title": payload.get("toolName").and_then(Value::as_str).unwrap_or("tool"),
+            "kind": "other",
+            "status": "pending",
+        })],
+        "started" => vec![json!({
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": call_id,
+            "status": "in_progress",
+        })],
+        "result" => {
+            let result = payload.get("result").cloned().unwrap_or(Value::Null);
+            let success = result
+                .get("success")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            let mut update = json!({
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": call_id,
+                "status": if success { "completed" } else { "failed" },
+                "rawOutput": result,
+            });
+            if let Some(text) = result.get("content").and_then(Value::as_str) {
+                update["content"] = json!([{
+                    "type": "content",
+                    "content": { "type": "text", "text": text },
+                }]);
+            }
+            vec![update]
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn deny_option(options: &[Value]) -> String {
+    options
+        .iter()
+        .find(|option| {
+            option
+                .get("kind")
+                .and_then(Value::as_str)
+                .map(|kind| {
+                    let kind = kind.to_lowercase();
+                    kind.contains("deny") || kind.contains("reject")
+                })
+                .unwrap_or(false)
+        })
+        .or_else(|| options.first())
+        .and_then(|option| option.get("optionId").and_then(Value::as_str))
+        .unwrap_or("deny")
+        .to_string()
+}
+
+fn iso_time(ms: i64) -> String {
+    chrono::DateTime::<chrono::Utc>::from_timestamp_millis(ms)
+        .map(|time| time.to_rfc3339())
+        .unwrap_or_default()
+}
+
+fn default_modes() -> Value {
+    json!({
+        "currentModeId": "build",
+        "availableModes": [
+            { "id": "plan", "name": "Plan" },
+            { "id": "build", "name": "Build" },
+            { "id": "edit", "name": "Edit" },
+            { "id": "guarded", "name": "Guarded" },
+            { "id": "yolo", "name": "Yolo" },
+        ],
+    })
+}
+
+fn modes_from_snapshot(snapshot: &Value) -> Value {
+    let mode = snapshot
+        .get("session")
+        .and_then(|session| session.get("mode"))
+        .and_then(Value::as_str)
+        .unwrap_or("build");
+    let mut modes = default_modes();
+    modes["currentModeId"] = json!(mode);
+    modes
+}
+
+fn model_defaults(snapshot: &Value) -> HashMap<String, String> {
+    let mut defaults = HashMap::new();
+    let Some(available) = snapshot
+        .get("settings")
+        .and_then(|settings| settings.get("model"))
+        .and_then(|model| model.get("available"))
+        .and_then(Value::as_array)
+    else {
+        return defaults;
+    };
+    for entry in available {
+        let provider = entry
+            .get("ref")
+            .and_then(|reference| reference.get("providerId"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let id = entry
+            .get("ref")
+            .and_then(|reference| reference.get("modelId"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if provider.is_empty() || id.is_empty() {
+            continue;
+        }
+        if let Some(level) = entry
+            .get("reasoning")
+            .and_then(|reasoning| reasoning.get("defaultLevel"))
+            .and_then(Value::as_str)
+        {
+            defaults.insert(format!("{provider}\\{id}"), level.to_string());
+        }
+    }
+    defaults
+}
+
+fn config_from_snapshot(snapshot: &Value) -> Vec<Value> {
+    let Some(model) = snapshot
+        .get("settings")
+        .and_then(|settings| settings.get("model"))
+    else {
+        return Vec::new();
+    };
+    let current = model.get("current").cloned().unwrap_or(Value::Null);
+    let current_provider = current
+        .get("providerId")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let current_model = current.get("modelId").and_then(Value::as_str).unwrap_or("");
+    let current_value = if current_provider.is_empty() {
+        String::new()
+    } else {
+        format!("{current_provider}\\{current_model}")
+    };
+    let mut options = Vec::new();
+    let mut reasoning_levels: Vec<Value> = Vec::new();
+    if let Some(available) = model.get("available").and_then(Value::as_array) {
+        for entry in available {
+            let provider = entry
+                .get("ref")
+                .and_then(|reference| reference.get("providerId"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let id = entry
+                .get("ref")
+                .and_then(|reference| reference.get("modelId"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            if provider.is_empty() || id.is_empty() {
+                continue;
+            }
+            options.push(json!({
+                "value": format!("{provider}\\{id}"),
+                "name": entry.get("label").and_then(Value::as_str).unwrap_or(id),
+            }));
+            if provider == current_provider && id == current_model {
+                if let Some(levels) = entry
+                    .get("reasoning")
+                    .and_then(|reasoning| reasoning.get("levels"))
+                    .and_then(Value::as_array)
+                {
+                    reasoning_levels = levels
+                        .iter()
+                        .filter_map(|level| {
+                            let value = level.get("value").and_then(Value::as_str)?;
+                            Some(json!({ "value": value, "name": value }))
+                        })
+                        .collect();
+                }
+            }
+        }
+    }
+    let mut config = vec![json!({
+        "id": "model",
+        "name": "Model",
+        "category": "model",
+        "type": "select",
+        "currentValue": current_value,
+        "options": options,
+    })];
+    if !reasoning_levels.is_empty() {
+        let current_level = current
+            .get("options")
+            .and_then(|options| options.get("reasoningLevel"))
+            .and_then(Value::as_str)
+            .unwrap_or("max");
+        config.push(json!({
+            "id": "thought",
+            "name": "Thinking",
+            "category": "thought",
+            "type": "select",
+            "currentValue": current_level,
+            "options": reasoning_levels,
+        }));
+    }
+    config
+}
+
+pub async fn run_acp(
+    client: Arc<ZcodeClient>,
+    mut events: mpsc::UnboundedReceiver<Event>,
+) -> Result<()> {
+    let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Value>();
+    let (in_tx, mut in_rx) = mpsc::unbounded_channel::<Inbound>();
+
+    tokio::spawn(async move {
+        let mut stdout = tokio::io::BufWriter::new(tokio::io::stdout());
+        while let Some(message) = out_rx.recv().await {
+            let line = match serde_json::to_vec(&message) {
+                Ok(line) => line,
+                Err(_) => continue,
+            };
+            if stdout.write_all(&line).await.is_err() {
+                break;
+            }
+            if stdout.write_all(b"\n").await.is_err() {
+                break;
+            }
+            let _ = stdout.flush().await;
+        }
+    });
+
+    {
+        let in_tx = in_tx.clone();
+        tokio::spawn(async move {
+            let mut lines = BufReader::new(tokio::io::stdin()).lines();
+            loop {
+                match lines.next_line().await {
+                    Ok(Some(line)) => {
+                        if line.trim().is_empty() {
+                            continue;
+                        }
+                        if let Ok(message) = serde_json::from_str::<Value>(&line) {
+                            if in_tx.send(Inbound::Message(message)).is_err() {
+                                break;
+                            }
+                        }
+                    }
+                    Ok(None) | Err(_) => {
+                        let _ = in_tx.send(Inbound::Eof);
+                        break;
+                    }
+                }
+            }
+        });
+    }
+
+    let mut bridge = Bridge::new(client, out_tx.clone(), in_tx.clone());
+    loop {
+        tokio::select! {
+            inbound = in_rx.recv() => {
+                match inbound {
+                    Some(Inbound::Message(message)) => bridge.on_message(message).await,
+                    Some(Inbound::CancelTimeout(session)) => {
+                        // The cancel grace fired; answer if the turn never ended.
+                        // The prompt state is private to Bridge, so delegate.
+                        bridge.on_cancel_timeout(&session).await;
+                    }
+                    Some(Inbound::Eof) | None => break,
+                }
+            }
+            event = events.recv() => {
+                match event {
+                    Some(event) => bridge.on_event(event).await,
+                    None => break,
+                }
+            }
+            _ = tokio::signal::ctrl_c() => break,
+        }
+    }
+    Ok(())
+}
+
+impl Bridge {
+    pub async fn on_cancel_timeout(&mut self, session_id: &str) {
+        let Some(prompt) = self.prompts.remove(session_id) else {
+            return;
+        };
+        if prompt.cancelled {
+            self.reply_ok(&prompt.acp_id, json!({ "stopReason": "cancelled" }));
+        }
+    }
+}
