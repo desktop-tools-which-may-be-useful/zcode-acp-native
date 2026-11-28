@@ -228,6 +228,7 @@ impl Bridge {
             "session/close" => self.session_close(params, id).await,
             "session/prompt" => self.session_prompt(params, id).await,
             "session/set_config_option" => self.set_config_option(params, id).await,
+            "session/set_mode" => self.session_set_mode(params, id).await,
             "session/cancel" => {
                 // Tolerate the request form as well as the notification form.
                 if let Some(session_id) = params.get("sessionId").and_then(Value::as_str) {
@@ -619,6 +620,76 @@ impl Bridge {
         });
     }
 
+    async fn apply_mode(
+        &mut self,
+        session_id: &str,
+        workspace: &str,
+        mode: &str,
+    ) -> std::result::Result<Value, crate::rpc::RpcError> {
+        self.client
+            .call(
+                "zcode-agent",
+                "setMode",
+                vec![json!({
+                    "workspacePath": workspace,
+                    "sessionId": session_id,
+                    "mode": mode,
+                })],
+                Duration::from_secs(30),
+            )
+            .await
+    }
+
+    fn update_mode_state(&mut self, session_id: &str, mode: &str) {
+        if let Some(session) = self.sessions.get_mut(session_id) {
+            if let Some(current) = session.modes.get_mut("currentModeId") {
+                *current = json!(mode);
+            }
+            for option in &mut session.config {
+                if option.get("id").and_then(Value::as_str) == Some("mode") {
+                    option["currentValue"] = json!(mode);
+                }
+            }
+        }
+    }
+
+    async fn session_set_mode(&mut self, params: Value, id: &Value) -> Result<()> {
+        let session_id = params
+            .get("sessionId")
+            .and_then(Value::as_str)
+            .ok_or_else(|| anyhow!("session/set_mode: missing sessionId"))?
+            .to_string();
+        let mode = params
+            .get("modeId")
+            .or_else(|| params.get("mode"))
+            .and_then(Value::as_str)
+            .ok_or_else(|| anyhow!("session/set_mode: missing modeId"))?
+            .to_string();
+        if !self.sessions.contains_key(&session_id) {
+            return Err(anyhow!("unknown session: {session_id}"));
+        }
+        let workspace = self
+            .sessions
+            .get(&session_id)
+            .map(|session| session.workspace.clone())
+            .ok_or_else(|| anyhow!("unknown session: {session_id}"))?;
+        let snapshot = self.apply_mode(&session_id, &workspace, &mode).await?;
+        let persisted = snapshot
+            .get("session")
+            .and_then(|session| session.get("mode"))
+            .and_then(Value::as_str)
+            .unwrap_or(&mode)
+            .to_string();
+        self.update_mode_state(&session_id, &persisted);
+        let modes = self
+            .sessions
+            .get(&session_id)
+            .map(|session| session.modes.clone())
+            .unwrap_or_else(default_modes);
+        self.reply_ok(id, json!({ "modes": modes }));
+        Ok(())
+    }
+
     async fn set_config_option(&mut self, params: Value, id: &Value) -> Result<()> {
         let session_id = params
             .get("sessionId")
@@ -694,24 +765,30 @@ impl Bridge {
                     .await
             }
             "mode" => {
-                self.client
-                    .call(
-                        "zcode-agent",
-                        "setMode",
-                        vec![json!({
-                            "workspacePath": workspace,
-                            "sessionId": session_id,
-                            "mode": value,
-                        })],
-                        Duration::from_secs(30),
-                    )
-                    .await
+                let mode = value.as_str().unwrap_or("build").to_string();
+                self.apply_mode(&session_id, &workspace, &mode).await
             }
             other => return Err(anyhow!("unsupported config option: {other}")),
         };
 
         match result {
             Ok(snapshot) => {
+                if config_id == "mode" {
+                    let mode = value.as_str().unwrap_or("build").to_string();
+                    self.update_mode_state(&session_id, &mode);
+                    let modes = self
+                        .sessions
+                        .get(&session_id)
+                        .map(|session| session.modes.clone())
+                        .unwrap_or_else(default_modes);
+                    let config = self
+                        .sessions
+                        .get(&session_id)
+                        .map(|session| session.config.clone())
+                        .unwrap_or_default();
+                    self.reply_ok(id, json!({ "modes": modes, "configOptions": config }));
+                    return Ok(());
+                }
                 let config = config_from_snapshot(&snapshot);
                 if let Some(session) = self.sessions.get_mut(&session_id) {
                     if !config.is_empty() {
