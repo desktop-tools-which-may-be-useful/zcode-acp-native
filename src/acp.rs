@@ -674,12 +674,19 @@ impl Bridge {
             .map(|session| session.workspace.clone())
             .ok_or_else(|| anyhow!("unknown session: {session_id}"))?;
         let snapshot = self.apply_mode(&session_id, &workspace, &mode).await?;
-        let persisted = snapshot
-            .get("session")
-            .and_then(|session| session.get("mode"))
-            .and_then(Value::as_str)
-            .unwrap_or(&mode)
-            .to_string();
+        // zcode CLI implements plan as planEnabled=true with mode "build":
+        // safeParse rejects "plan" as a mode, so the snapshot cannot report
+        // it. Keep "plan" locally after a successful setMode("plan").
+        let persisted = if mode == "plan" {
+            "plan".to_string()
+        } else {
+            snapshot
+                .get("session")
+                .and_then(|session| session.get("mode"))
+                .and_then(Value::as_str)
+                .unwrap_or(&mode)
+                .to_string()
+        };
         self.update_mode_state(&session_id, &persisted);
         let modes = self
             .sessions
@@ -774,7 +781,20 @@ impl Bridge {
         match result {
             Ok(snapshot) => {
                 if config_id == "mode" {
-                    let mode = value.as_str().unwrap_or("build").to_string();
+                    let requested = value.as_str().unwrap_or("build").to_string();
+                    // See apply_mode: plan is planEnabled + mode build in
+                    // zcode's CLI, so preserve it instead of the snapshot's
+                    // build fallback.
+                    let mode = if requested == "plan" {
+                        "plan".to_string()
+                    } else {
+                        snapshot
+                            .get("session")
+                            .and_then(|session| session.get("mode"))
+                            .and_then(Value::as_str)
+                            .unwrap_or(&requested)
+                            .to_string()
+                    };
                     self.update_mode_state(&session_id, &mode);
                     let modes = self
                         .sessions
