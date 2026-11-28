@@ -23,8 +23,7 @@ pub fn default_root() -> PathBuf {
     if let Some(base) = env_path("ZCODE_DATA_BASE_DIR") {
         return base.join(".zcode/server");
     }
-    let home = env_path("HOME").unwrap_or_else(|| PathBuf::from("/"));
-    home.join(".zcode/server")
+    crate::platform::home_dir().join(".zcode/server")
 }
 
 pub fn is_our_instance(value: Option<&str>) -> bool {

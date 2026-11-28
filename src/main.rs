@@ -1,5 +1,6 @@
 mod acp;
 mod config;
+mod platform;
 mod rpc;
 mod server;
 mod vql;
