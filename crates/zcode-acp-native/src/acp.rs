@@ -17,7 +17,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, oneshot};
 use uuid::Uuid;
 
-use crate::rpc::{Event, ZcodeClient};
+use zcode_server_client::rpc::{Event, ZcodeClient};
 
 const PROMPT_CANCEL_GRACE: Duration = Duration::from_secs(8);
 const CLIENT_REQUEST_TIMEOUT: Duration = Duration::from_secs(600);
@@ -659,8 +659,10 @@ impl Bridge {
             let _ = fs::create_dir_all(parent);
         }
         let record = json!({ "plan": plan });
-        let _ =
-            crate::platform::atomic_write(&path, serde_json::to_vec(&record).unwrap_or_default());
+        let _ = zcode_server_client::platform::atomic_write(
+            &path,
+            serde_json::to_vec(&record).unwrap_or_default(),
+        );
     }
 
     fn with_plan_option(mut config: Vec<Value>, plan: bool) -> Vec<Value> {
@@ -713,7 +715,7 @@ impl Bridge {
         session_id: &str,
         workspace: &str,
         mode: &str,
-    ) -> std::result::Result<Value, crate::rpc::RpcError> {
+    ) -> std::result::Result<Value, zcode_server_client::rpc::RpcError> {
         self.client
             .call(
                 "zcode-agent",

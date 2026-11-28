@@ -1,9 +1,6 @@
 mod acp;
-mod config;
-mod platform;
-mod rpc;
-mod server;
-mod vql;
+
+use zcode_server_client::{config, rpc, server};
 
 use std::path::PathBuf;
 

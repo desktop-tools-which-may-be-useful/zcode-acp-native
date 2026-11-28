@@ -62,6 +62,19 @@ Only `.../.zcode/server` makes zcode-server share `~/.zcode`'s credentials and
 session store. Any other root is a separate account/state tree. The binary is
 resolved from `--zcode-server`, `ZCODE_SERVER_BIN`, or `zcode-server` on PATH.
 
+## Repository layout
+
+The Rust code is a two-crate Cargo workspace:
+
+```text
+crates/zcode-server-client/   vendor RPC (VQL + WebSocket), lifecycle, platform adapters
+crates/zcode-acp-native/      ACP adapter: session state, method dispatch, event translation
+```
+
+`zcode-server-client` owns everything about *how to talk to zcode-server*;
+`zcode-acp-native` owns everything about *what ACP means*. This keeps the ACP
+state machine independent of the vendor wire format.
+
 ## Build and run
 
 ```bash

@@ -10,8 +10,7 @@ rustPlatform.buildRustPackage {
   version = "0.1.0";
   src = self;
   cargoLock.lockFile = "${self}/Cargo.lock";
-
-  nativeCheckInputs = [ ];
+  cargoBuildFlags = [ "-p" "zcode-acp-native" ];
 
   meta = {
     description = "Native ACP stdio bridge for a running zcode-server";
@@ -21,6 +20,8 @@ rustPlatform.buildRustPackage {
     platforms = [
       "x86_64-linux"
       "aarch64-linux"
+      "x86_64-darwin"
+      "aarch64-darwin"
     ];
   };
 }

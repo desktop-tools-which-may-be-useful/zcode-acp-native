@@ -16,4 +16,15 @@ bridge 只做协议转换：它不启动 vendor CLI，也不依赖桌面客户�
 
 仓库包含 `zcode-acp-native`、`zcode-acp-tui`、`zcode-tui`、`zcode-server`、`zcode-cli`、`zcode`、Nix flake/module、通用 Linux 安装脚本和 Windows 打包脚本。
 
+## 仓库结构
+
+Rust 实现拆成两个 crate：
+
+```text
+crates/zcode-server-client/   vendor RPC（VQL + WebSocket）、生命周期、平台适配
+crates/zcode-acp-native/      ACP adapter：session 状态、方法分发、事件翻译
+```
+
+前者负责“如何和 zcode-server 通信”，后者负责“如何把它暴露成 ACP”。
+
 继续阅读：[快速开始](./quickstart.md) 或 [安装](./install.md)。
