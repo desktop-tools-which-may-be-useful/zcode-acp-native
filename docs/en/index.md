@@ -26,4 +26,16 @@ The bridge is a protocol translator. It does not spawn the vendor CLI itself and
 - Nix flake packages, overlay and NixOS module
 - Generic Linux installer and Windows packaging helpers
 
+## Repository layout
+
+The Rust implementation is split into two crates:
+
+```text
+crates/zcode-server-client/   vendor RPC (VQL + WebSocket), lifecycle, platform adapters
+crates/zcode-acp-native/      ACP adapter: session state, method dispatch, event translation
+```
+
+The first crate answers “how do we talk to zcode-server”; the second answers
+“how do we expose that as ACP”.
+
 Continue with [Quickstart](./quickstart.md) or [Install](./install.md).
