@@ -24,10 +24,6 @@ struct Cli {
     #[arg(long, global = true)]
     take_over: bool,
 
-    /// Use an instance-local server (implied by MULTI_INSTANCE).
-    #[arg(long, global = true)]
-    private: bool,
-
     /// Accepted for resume command compatibility; history is loaded through
     /// ACP session/load, not argv.
     #[arg(long)]
