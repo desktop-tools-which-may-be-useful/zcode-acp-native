@@ -1,0 +1,12 @@
+[Unit]
+Description=ZCode Source Server (%i)
+Documentation=https://github.com/desktop-tools-which-may-be-useful/zcode-acp-native
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/zcode-server serve --supervisor --server-root %h/.zcode/%i
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target
