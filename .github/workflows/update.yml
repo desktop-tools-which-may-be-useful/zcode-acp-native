@@ -1,0 +1,38 @@
+name: Update ZCode sources
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * 1'
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - name: Update sources.nix
+        run: python3 nix/updates/update.py
+
+      - name: Verify flake
+        run: nix flake check
+
+      - name: Create pull request
+        uses: peter-evans/create-pull-request@v7
+        with:
+          commit-message: 'chore: update ZCode release assets'
+          title: 'chore: update ZCode release assets'
+          body: |
+            Automated update of `nix/sources.nix` from the vendor CDN.
+          branch: bot/zcode-update
+          delete-branch: true
+          base: main
