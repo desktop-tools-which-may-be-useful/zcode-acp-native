@@ -420,7 +420,18 @@ impl Bridge {
                 model_defaults,
             },
         );
-        self.reply_ok(id, json!({ "modes": modes, "configOptions": config }));
+        // Martty calls session/new when it attaches a durable terminal
+        // session, and the wrapper rewrites that to session/resume. Its
+        // client still parses the reply as NewSessionResponse, so echo the
+        // session id here as well as the load/resume fields.
+        self.reply_ok(
+            id,
+            json!({
+                "sessionId": session_id,
+                "modes": modes,
+                "configOptions": config,
+            }),
+        );
         Ok(())
     }
 
