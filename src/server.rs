@@ -2,11 +2,12 @@
 //!
 //! Rules (see docs/design.md):
 //!   * a service-owned root is attach-only; never started or stopped by us
-//!   * a shared on-demand root is refcounted with a shared flock; the last
-//!     ACP client stops it, and a detached reaper cleans up after SIGKILL
-//!   * a private (multi-instance) root is a child process in its own group,
-//!     with PR_SET_PDEATHSIG, and is never shared
+//!   * every other root (global on-demand or instance-local) uses the same
+//!     refcounted lifecycle: a shared flock, last-client stop, and a detached
+//!     reaper after SIGKILL. The root decides locality; service detection
+//!     naturally finds nothing in a multi-instance root.
 
+use crate::config::is_our_instance;
 use std::fs::{self, File, OpenOptions};
 use std::os::fd::AsRawFd;
 use std::os::unix::process::CommandExt;
@@ -197,25 +198,15 @@ fn try_lock_exclusive(root: &Path, name: &str) -> Result<Option<FileLock>> {
 pub struct ServerGuard {
     root: PathBuf,
     binary: PathBuf,
-    private: bool,
     owned: bool,
     service_owned: bool,
     supervisor_pid: Option<u32>,
     clients_lock: Option<FileLock>,
-    private_child: Option<Child>,
 }
 
 impl ServerGuard {
-    pub async fn ensure(
-        root: &Path,
-        binary: &Path,
-        private: bool,
-        take_over: bool,
-    ) -> Result<Self> {
+    pub async fn ensure(root: &Path, binary: &Path, take_over: bool) -> Result<Self> {
         fs::create_dir_all(root.join("run"))?;
-        if private {
-            return Self::ensure_private(root, binary).await;
-        }
         // Shared discovery is serialized by the clients lock (held for our
         // whole life) plus a short start/stop mutex.
         let clients = FileLock {
@@ -230,6 +221,18 @@ impl ServerGuard {
             is_healthy(root),
             service_owned
         ));
+        if !is_healthy(root) && !credentials_available(root) {
+            let instance = std::env::var("MULTI_INSTANCE")
+                .ok()
+                .filter(|value| is_our_instance(Some(value)))
+                .unwrap_or_else(|| "this root".to_string());
+            bail!(
+                "zcode-server at {} has no credentials for {}. Log in once in the same \
+                 instance first, or configure a provider/API key.",
+                root.display(),
+                instance
+            );
+        }
         let mut owned = false;
         let mut supervisor_pid = None;
         if is_healthy(root) && !service_owned {
@@ -253,7 +256,7 @@ impl ServerGuard {
                     root.display()
                 );
             }
-            supervisor_pid = Some(spawn_server(root, binary, false).await?);
+            supervisor_pid = Some(spawn_server(root, binary).await?);
             owned = true;
             write_owner(root, "ondemand", supervisor_pid.unwrap())?;
             // The reaper is only needed for the shared/on-demand lifecycle.
@@ -263,88 +266,15 @@ impl ServerGuard {
         Ok(Self {
             root: root.to_path_buf(),
             binary: binary.to_path_buf(),
-            private: false,
             owned,
             service_owned,
             supervisor_pid,
             clients_lock: Some(clients),
-            private_child: None,
-        })
-    }
-
-    async fn ensure_private(root: &Path, binary: &Path) -> Result<Self> {
-        // A private root is instance-local, but several bridges in the same
-        // instance (WebMux chat plus the Martty terminal) still share one
-        // server. Use the same refcounted lifecycle as on-demand servers;
-        // only the root/service discovery differs.
-        let clients = FileLock {
-            file: open_lock(root, "acp-clients.lock")?,
-        };
-        flock(&clients.file, libc::LOCK_SH)?;
-        let start = lock_exclusive(root, "acp-start.lock")?;
-
-        if !is_healthy(root) && !credentials_available(root) {
-            let instance = std::env::var("MULTI_INSTANCE").unwrap_or_default();
-            bail!(
-                "zcode-server at {} has no credentials for {}. Log in once in the same \
-                 instance first: `multi-instance zcode-cli <N> login`.",
-                root.display(),
-                if instance.is_empty() {
-                    "this private root"
-                } else {
-                    &instance
-                }
-            );
-        }
-
-        let mut owned = false;
-        let mut supervisor_pid = None;
-        if is_healthy(root) {
-            if let Some(owner) = read_owner(root) {
-                if owner.mode == "ondemand" || owner.mode == "private" {
-                    owned = true;
-                    supervisor_pid = Some(owner.supervisor_pid);
-                }
-            }
-        } else {
-            // No PDEATHSIG: the server's lifetime is refcounted by the shared
-            // lock and the detached reaper, so one bridge exiting must not
-            // kill a server still used by another bridge.
-            supervisor_pid = Some(spawn_server(root, binary, false).await?);
-            owned = true;
-            write_owner(root, "ondemand", supervisor_pid.unwrap())?;
-            spawn_reaper(root)?;
-        }
-        drop(start);
-        Ok(Self {
-            root: root.to_path_buf(),
-            binary: binary.to_path_buf(),
-            private: false,
-            owned,
-            service_owned: false,
-            supervisor_pid,
-            clients_lock: Some(clients),
-            private_child: None,
         })
     }
 
     /// Performs the last-client shutdown, if this guard owns the server.
     pub async fn shutdown(&mut self) {
-        if self.private {
-            let child = self.private_child.take();
-            if let Some(mut child) = child {
-                // Prefer the vendor's graceful stop so status.json is written;
-                // fall back to the process group if the CLI refuses.
-                let _ = stop_server(&self.binary, &self.root, Some(child.id())).await;
-                if wait_child(&mut child, Duration::from_secs(5)).is_none() {
-                    let _ = unsafe { libc::kill(-(child.id() as i32), libc::SIGKILL) };
-                    let _ = child.wait();
-                }
-                remove_owner(&self.root);
-            }
-            return;
-        }
-
         // Release our shared claim first; another wrapper may already be
         // waiting to take it.
         self.clients_lock.take();
@@ -411,7 +341,7 @@ fn credentials_available(root: &Path) -> bool {
     data_base.join(".zcode/v2/credentials.json").is_file()
 }
 
-fn spawn_server_process(root: &Path, binary: &Path, private: bool) -> Result<Child> {
+fn spawn_server_process(root: &Path, binary: &Path) -> Result<Child> {
     let log = OpenOptions::new()
         .create(true)
         .append(true)
@@ -438,12 +368,6 @@ fn spawn_server_process(root: &Path, binary: &Path, private: bool) -> Result<Chi
             if libc::setsid() == -1 {
                 return Err(std::io::Error::last_os_error());
             }
-            if private {
-                // Instance-local servers must die with this wrapper, even on
-                // SIGKILL. The supervisor is the direct child, so this is
-                // inherited by its core.
-                libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM as libc::c_ulong);
-            }
             Ok(())
         });
     }
@@ -452,8 +376,8 @@ fn spawn_server_process(root: &Path, binary: &Path, private: bool) -> Result<Chi
         .with_context(|| format!("failed to start {}", binary.display()))
 }
 
-async fn spawn_server(root: &Path, binary: &Path, private: bool) -> Result<u32> {
-    let mut child = spawn_server_process(root, binary, private)?;
+async fn spawn_server(root: &Path, binary: &Path) -> Result<u32> {
+    let mut child = spawn_server_process(root, binary)?;
     let pid = child.id();
     wait_ready(root, Some(&mut child)).await?;
     // The supervisor keeps running; detach our handle. It is reaped by init.
@@ -488,19 +412,6 @@ fn read_log_tail(root: &Path, lines: usize) -> String {
     let mut tail: Vec<&str> = text.lines().rev().take(lines).collect();
     tail.reverse();
     tail.join("\n")
-}
-
-fn wait_child(child: &mut Child, timeout: Duration) -> Option<std::process::ExitStatus> {
-    let started = Instant::now();
-    loop {
-        if let Ok(Some(status)) = child.try_wait() {
-            return Some(status);
-        }
-        if started.elapsed() > timeout {
-            return None;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
 }
 
 pub async fn stop_server(binary: &Path, root: &Path, supervisor_pid: Option<u32>) -> Result<()> {

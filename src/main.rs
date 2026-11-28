@@ -51,21 +51,14 @@ enum Command {
 async fn main() -> Result<()> {
     let cli = Cli::parse();
     let _ = (&cli.resume, &cli.rest);
-    let config = config::resolve(
-        cli.server_root,
-        cli.zcode_server,
-        cli.private,
-        cli.take_over,
-    )?;
+    let config = config::resolve(cli.server_root, cli.zcode_server, cli.take_over)?;
     let binary = config::binary_path(&config);
 
     if matches!(cli.command, Some(Command::Reaper)) {
         return server::run_reaper(&config.root, &binary).await;
     }
 
-    let mut guard =
-        server::ServerGuard::ensure(&config.root, &binary, config.private, config.take_over)
-            .await?;
+    let mut guard = server::ServerGuard::ensure(&config.root, &binary, config.take_over).await?;
     let result = run_bridge(&config.root).await;
     guard.shutdown().await;
     result
