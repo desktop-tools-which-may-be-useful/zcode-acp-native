@@ -384,7 +384,10 @@ impl Bridge {
             }
         };
 
-        if replay {
+        // Read history now, but send it only after the setup response:
+        // ACP clients (Martty in particular) discard session/update
+        // notifications that arrive before the session is selected.
+        let history = if replay {
             match self
                 .client
                 .call(
@@ -395,10 +398,15 @@ impl Bridge {
                 )
                 .await
             {
-                Ok(messages) => self.replay_messages(&session_id, &messages),
-                Err(error) => eprintln!("[zcode-acp-native] readSessionMessages: {error}"),
+                Ok(messages) => Some(messages),
+                Err(error) => {
+                    eprintln!("[zcode-acp-native] readSessionMessages: {error}");
+                    None
+                }
             }
-        }
+        } else {
+            None
+        };
 
         let modes = snapshot
             .as_ref()
@@ -432,6 +440,9 @@ impl Bridge {
                 "configOptions": config,
             }),
         );
+        if let Some(history) = history {
+            self.replay_messages(&session_id, &history);
+        }
         Ok(())
     }
 
