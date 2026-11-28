@@ -22,6 +22,9 @@ jobs:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             asset: zcode-acp-native-x86_64-windows.zip
+          - os: windows-latest
+            target: aarch64-pc-windows-msvc
+            asset: zcode-acp-native-aarch64-windows.zip
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -47,7 +50,11 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item target/${{ matrix.target }}/release/zcode-acp-native.exe dist/
-          Compress-Archive -Path dist/zcode-acp-native.exe -DestinationPath ${{ matrix.asset }}
+          Copy-Item windows/zcode-acp-tui.ps1 windows/wsl-server.ps1 windows/register-server-task.ps1 dist/
+          npm pack @openma/martty-win32-x64@0.3.3 --pack-destination . | Out-Null
+          tar -xzf openma-martty-win32-x64-0.3.3.tgz
+          Copy-Item package/bin/martty.exe dist/
+          Compress-Archive -Path dist/* -DestinationPath ${{ matrix.asset }}
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.asset }}
@@ -63,7 +70,7 @@ jobs:
       - name: Generate checksums
         run: |
           cd dist
-          find . -type f -name '*.*' -not -name 'SHA256SUMS' -print0 | xargs -0 sha256sum > SHA256SUMS
+          find . -type f -not -name 'SHA256SUMS' -print0 | xargs -0 sha256sum > SHA256SUMS
       - uses: softprops/action-gh-release@v2
         with:
           files: |

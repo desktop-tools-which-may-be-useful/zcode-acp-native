@@ -27,5 +27,15 @@
       sha256 = "sha256-ObH5dWCglWR+/zmknjR12bPKYRr2YdIwM7fttL3+tgA=";
       size = 96716929;
     };
+    x86_64-darwin = {
+      name = "zcode-server-darwin-x64.tar.gz";
+      sha256 = "sha256-xwBao0NLBDb5cLLWJaK9jZVqhEZl0ApVv6wHChM7B1E=";
+      size = 86897934;
+    };
+    aarch64-darwin = {
+      name = "zcode-server-darwin-arm64.tar.gz";
+      sha256 = "sha256-mit3rs+H9y6tfYCCw5+WuFYz/mq0xem3thcigfatFnM=";
+      size = 85074409;
+    };
   };
 }

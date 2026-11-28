@@ -21,7 +21,12 @@ or pin them directly:
 inputs.zcode-acp-native.packages.${system}.zcode-acp-native
 ```
 
-`zcode-server` has an unfree license. Allow it explicitly in `nixpkgs.config`.
+Supported Nix systems:
+
+- `x86_64-linux`, `aarch64-linux`: full stack
+- `x86_64-darwin`, `aarch64-darwin`: `zcode-acp-native`, `zcode-server`, `zcode-tui`
+
+`zcode` / `zcode-cli` are Linux-only because they are extracted from the desktop AppImage. `zcode-server` has an unfree license; allow it explicitly in `nixpkgs.config`.
 
 ## Generic Linux
 
