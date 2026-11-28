@@ -108,8 +108,8 @@ Private mode:
 - no PDEATHSIG tied to one bridge: several bridges (chat + terminal) in the
   same instance share one server; the detached reaper cleans up after the
   last one exits or is SIGKILLed
-- shared lock + reaper, but only within this instance root; never attach to
-  another instance's or the desktop's server
+- shared lock + reaper on this instance root; never attach to another
+  instance's or the desktop's server (no service descriptor exists here)
 - on exit: graceful `zcode-server stop`, then group `SIGTERM`/`SIGKILL`
 
 ## Desktop coexistence

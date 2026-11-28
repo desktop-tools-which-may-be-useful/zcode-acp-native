@@ -7,7 +7,6 @@ use anyhow::{bail, Result};
 pub struct Config {
     pub root: PathBuf,
     pub binary: PathBuf,
-    pub private: bool,
     pub take_over: bool,
 }
 
@@ -41,7 +40,6 @@ pub fn is_our_instance(value: Option<&str>) -> bool {
 pub fn resolve(
     server_root: Option<PathBuf>,
     zcode_server: Option<PathBuf>,
-    private: bool,
     take_over: bool,
 ) -> Result<Config> {
     let root = server_root.unwrap_or_else(default_root);
@@ -51,11 +49,6 @@ pub fn resolve(
     let binary = zcode_server
         .or_else(|| env_path("ZCODE_SERVER_BIN"))
         .unwrap_or_else(|| PathBuf::from("zcode-server"));
-    // The multi-instance launcher exports MULTI_INSTANCE=<app>/<instance> to
-    // everything it starts. A WebMux daemon may itself have been launched from
-    // an unrelated app's sandbox (for example codebuddy-acp/2), and that env
-    // leaks into every ACP child. Only our own app key means private mode.
-    let private = private || is_our_instance(env::var("MULTI_INSTANCE").ok().as_deref());
     let take_over = take_over
         || env::var("ZCODE_ACP_TAKE_OVER")
             .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
@@ -63,7 +56,6 @@ pub fn resolve(
     Ok(Config {
         root,
         binary,
-        private,
         take_over,
     })
 }
