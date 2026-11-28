@@ -15,7 +15,12 @@ nixpkgs.overlays = [ inputs.zcode-acp-native.overlays.default ];
 environment.systemPackages = with pkgs; [ zcode-acp-native zcode-acp-tui zcode-server ];
 ```
 
-`zcode-server` 是 unfree 包，需要显式允许。
+支持的 Nix 系统：
+
+- `x86_64-linux`、`aarch64-linux`：完整栈
+- `x86_64-darwin`、`aarch64-darwin`：`zcode-acp-native`、`zcode-server`、`zcode-tui`
+
+`zcode` / `zcode-cli` 仅支持 Linux，因为它们从桌面 AppImage 中提取。`zcode-server` 是 unfree 包，需要显式允许。
 
 ## 通用 Linux
 

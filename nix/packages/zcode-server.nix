@@ -14,7 +14,7 @@
   fetchurl,
   autoPatchelfHook,
   makeWrapper,
-  zcode-cli,
+  zcode-cli ? null,
   sources,
   stackLib,
 }:
@@ -69,7 +69,9 @@ stdenv.mkDerivation {
     # The archive ships no provider table: the desktop hands the path over in
     # ZCODE_BUILTIN_PROVIDER_CONFIG_FILE when it spawns the server. Standalone
     # runs need it on disk, at the sibling `provider/` the CLI probes.
-    ln -s ${zcode-cli}/share/zcode-cli/glm/provider $out/libexec/zcode-server/runtime/provider
+    ${lib.optionalString (zcode-cli != null) ''
+      ln -s ${zcode-cli}/share/zcode-cli/glm/provider $out/libexec/zcode-server/runtime/provider
+    ''}
     makeWrapper $out/libexec/zcode-server/bin/zcode $out/bin/zcode-server
     runHook postInstall
   '';

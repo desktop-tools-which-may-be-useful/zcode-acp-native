@@ -14,9 +14,15 @@ CDN_BASE = os.environ.get(
     "ZCODE_CDN_BASE", "https://cdn-zcode.z.ai/zcode/electron/releases"
 )
 INSTALL_PAGE = "https://zcode.z.ai/cn/docs/install"
-ARCHES = {
+DESKTOP_ARCHES = {
     "x86_64-linux": "x64",
     "aarch64-linux": "arm64",
+}
+SERVER_ARCHES = {
+    "x86_64-linux": ("linux", "x64"),
+    "aarch64-linux": ("linux", "arm64"),
+    "x86_64-darwin": ("darwin", "x64"),
+    "aarch64-darwin": ("darwin", "arm64"),
 }
 SOURCES_ENV = "ZCODE_UPDATE_SOURCES"
 DRY_RUN = os.environ.get("ZCODE_UPDATE_DRY_RUN") == "1"
@@ -87,17 +93,19 @@ def main() -> int:
         print("dry run: no files written")
         return 0
 
-    for system, plat in ARCHES.items():
+    for system, plat in DESKTOP_ARCHES.items():
         desktop_name = f"ZCode-{version}-linux-{plat}.AppImage"
         desktop_hash = prefetch(f"{CDN_BASE}/{version}/linux-{plat}/{desktop_name}")
-        server_name = f"zcode-server-linux-{plat}.tar.gz"
-        server_hash = prefetch(f"{CDN_BASE}/{version}/{server_name}")
         content = rewrite_fields(
             content,
             "desktop",
             system,
             {"name": desktop_name, "sha256": desktop_hash},
         )
+
+    for system, (os_name, plat) in SERVER_ARCHES.items():
+        server_name = f"zcode-server-{os_name}-{plat}.tar.gz"
+        server_hash = prefetch(f"{CDN_BASE}/{version}/{server_name}")
         content = rewrite_fields(
             content,
             "server",
