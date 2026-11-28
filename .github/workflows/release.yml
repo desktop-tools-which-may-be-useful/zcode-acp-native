@@ -50,7 +50,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item target/${{ matrix.target }}/release/zcode-acp-native.exe dist/
-          Copy-Item windows/zcode-acp-tui.ps1 windows/wsl-server.ps1 windows/register-server-task.ps1 dist/
+          Copy-Item -Path windows\*.ps1 -Destination dist\
           npm pack @openma/martty-win32-x64@0.3.3 --pack-destination . | Out-Null
           tar -xzf openma-martty-win32-x64-0.3.3.tgz
           Copy-Item package/bin/martty.exe dist/
