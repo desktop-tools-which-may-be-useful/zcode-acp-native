@@ -223,8 +223,7 @@ impl Bridge {
                 Ok(())
             }
             "session/new" => self.session_new(params, id).await,
-            "session/load" => self.session_load(params, id, true).await,
-            "session/resume" => self.session_load(params, id, false).await,
+            "session/load" | "session/resume" => self.session_load(params, id, true).await,
             "session/list" => self.session_list(params, id).await,
             "session/close" => self.session_close(params, id).await,
             "session/prompt" => self.session_prompt(params, id).await,
@@ -446,6 +445,15 @@ impl Bridge {
             .map(|sessions| {
                 sessions
                     .iter()
+                    // An untitled session is one nobody prompted yet (or a
+                    // stale /createSession shell). It should not be offered
+                    // as a hybrid-resume candidate.
+                    .filter(|session| {
+                        session
+                            .get("title")
+                            .and_then(Value::as_str)
+                            .is_some_and(|title| !title.is_empty())
+                    })
                     .map(|session| {
                         json!({
                             "sessionId": session.get("sessionId").cloned().unwrap_or(Value::Null),
