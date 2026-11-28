@@ -966,10 +966,17 @@ impl Bridge {
                 options
                     .iter()
                     .map(|option| {
+                        // zcode-server emits `deny`, but ACP only allows
+                        // reject_once / reject_always as option kinds.
+                        let raw_kind = option.get("kind").and_then(Value::as_str).unwrap_or("");
+                        let kind = match raw_kind {
+                            "deny" | "reject" => "reject_once",
+                            other => other,
+                        };
                         json!({
                             "optionId": option.get("optionId").cloned().unwrap_or(Value::Null),
                             "name": option.get("name").cloned().unwrap_or(Value::Null),
-                            "kind": option.get("kind").cloned().unwrap_or(Value::Null),
+                            "kind": kind,
                         })
                     })
                     .collect()
