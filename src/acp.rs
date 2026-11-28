@@ -887,7 +887,8 @@ impl Bridge {
                     }
                 }
             }
-            "permission.request" => {
+            // zcode-server 4.0.0 emits "permission.requested".
+            "permission.request" | "permission.requested" => {
                 self.start_permission(session_id, &payload).await;
             }
             "userInput.request" => {
