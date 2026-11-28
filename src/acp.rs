@@ -659,10 +659,8 @@ impl Bridge {
             let _ = fs::create_dir_all(parent);
         }
         let record = json!({ "plan": plan });
-        let tmp = path.with_extension(format!("json.tmp-{}", std::process::id()));
-        if fs::write(&tmp, serde_json::to_vec(&record).unwrap_or_default()).is_ok() {
-            let _ = fs::rename(&tmp, &path);
-        }
+        let _ =
+            crate::platform::atomic_write(&path, serde_json::to_vec(&record).unwrap_or_default());
     }
 
     fn with_plan_option(mut config: Vec<Value>, plan: bool) -> Vec<Value> {

@@ -8,11 +8,9 @@
 //!     naturally finds nothing in a multi-instance root.
 
 use crate::config::is_our_instance;
+use crate::platform::{self, FileLock};
 use crate::rpc::ZcodeClient;
-use std::fs::{self, File, OpenOptions};
-use std::os::fd::AsRawFd;
-use std::os::unix::fs::PermissionsExt;
-use std::os::unix::process::CommandExt;
+use std::fs::{self, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -90,11 +88,10 @@ fn write_owner(root: &Path, mode: &str, supervisor_pid: u32) -> Result<()> {
         supervisor_pid,
         started_at: chrono::Utc::now().timestamp_millis(),
     };
-    let path = root.join("run/acp-owner.json");
-    let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, serde_json::to_vec(&record)?)?;
-    fs::rename(tmp, path)?;
-    Ok(())
+    platform::atomic_write(
+        &root.join("run/acp-owner.json"),
+        serde_json::to_vec(&record)?,
+    )
 }
 
 fn remove_owner(root: &Path) {
@@ -102,10 +99,7 @@ fn remove_owner(root: &Path) {
 }
 
 pub fn pid_alive(pid: u32) -> bool {
-    if pid == 0 {
-        return false;
-    }
-    unsafe { libc::kill(pid as i32, 0) == 0 }
+    platform::pid_alive(pid)
 }
 
 pub fn service_descriptor(root: &Path) -> Option<PathBuf> {
@@ -154,50 +148,6 @@ pub fn is_healthy(root: &Path) -> bool {
         .unwrap_or(false)
 }
 
-fn flock(file: &File, op: i32) -> std::io::Result<()> {
-    let rc = unsafe { libc::flock(file.as_raw_fd(), op) };
-    if rc == 0 {
-        Ok(())
-    } else {
-        Err(std::io::Error::last_os_error())
-    }
-}
-
-fn open_lock(root: &Path, name: &str) -> Result<File> {
-    fs::create_dir_all(root.join("run"))?;
-    Ok(OpenOptions::new()
-        .create(true)
-        .read(true)
-        .write(true)
-        .truncate(false)
-        .open(root.join("run").join(name))?)
-}
-
-struct FileLock {
-    file: File,
-}
-
-impl Drop for FileLock {
-    fn drop(&mut self) {
-        let _ = flock(&self.file, libc::LOCK_UN);
-    }
-}
-
-fn lock_exclusive(root: &Path, name: &str) -> Result<FileLock> {
-    let file = open_lock(root, name)?;
-    flock(&file, libc::LOCK_EX)?;
-    Ok(FileLock { file })
-}
-
-fn try_lock_exclusive(root: &Path, name: &str) -> Result<Option<FileLock>> {
-    let file = open_lock(root, name)?;
-    match flock(&file, libc::LOCK_EX | libc::LOCK_NB) {
-        Ok(()) => Ok(Some(FileLock { file })),
-        Err(error) if error.raw_os_error() == Some(libc::EWOULDBLOCK) => Ok(None),
-        Err(error) => Err(error.into()),
-    }
-}
-
 pub struct ServerGuard {
     root: PathBuf,
     binary: PathBuf,
@@ -212,11 +162,8 @@ impl ServerGuard {
         fs::create_dir_all(root.join("run"))?;
         // Shared discovery is serialized by the clients lock (held for our
         // whole life) plus a short start/stop mutex.
-        let clients = FileLock {
-            file: open_lock(root, "acp-clients.lock")?,
-        };
-        flock(&clients.file, libc::LOCK_SH)?;
-        let start = lock_exclusive(root, "acp-start.lock")?;
+        let clients = FileLock::shared(root, "acp-clients.lock")?;
+        let start = FileLock::exclusive(root, "acp-start.lock")?;
         let service_owned = is_service_owned(root);
         debug_log(format!(
             "[lifecycle] ensure root={} healthy={} service={}",
@@ -284,13 +231,13 @@ impl ServerGuard {
         if !self.owned || self.service_owned {
             return;
         }
-        let Some(last) = try_lock_exclusive(&self.root, "acp-clients.lock")
+        let Some(last) = FileLock::try_exclusive(&self.root, "acp-clients.lock")
             .ok()
             .flatten()
         else {
             return;
         };
-        let start = lock_exclusive(&self.root, "acp-start.lock").ok();
+        let start = FileLock::exclusive(&self.root, "acp-start.lock").ok();
         let owner = read_owner(&self.root);
         let ondemand = owner
             .map(|record| record.mode == "ondemand")
@@ -364,16 +311,7 @@ fn spawn_server_process(root: &Path, binary: &Path) -> Result<Child> {
         .stdin(Stdio::null())
         .stdout(Stdio::from(log))
         .stderr(Stdio::from(log_err));
-    unsafe {
-        command.pre_exec(move || {
-            // Own session/process group so the whole supervisor+core tree can
-            // be signalled together.
-            if libc::setsid() == -1 {
-                return Err(std::io::Error::last_os_error());
-            }
-            Ok(())
-        });
-    }
+    platform::prepare_detached(&mut command);
     command
         .spawn()
         .with_context(|| format!("failed to start {}", binary.display()))
@@ -431,9 +369,7 @@ pub async fn stop_server(binary: &Path, root: &Path, supervisor_pid: Option<u32>
     if let Some(pid) = supervisor_pid {
         // The CLI's stop failed (stale lock, different build). Signal the
         // whole supervisor group, then wait for the lock to clear.
-        unsafe {
-            libc::kill(-(pid as i32), libc::SIGTERM);
-        }
+        platform::terminate_process_tree(pid);
         let started = Instant::now();
         while started.elapsed() < Duration::from_secs(5) {
             if read_status(root).map(|s| !s.is_ready()).unwrap_or(true) {
@@ -441,9 +377,7 @@ pub async fn stop_server(binary: &Path, root: &Path, supervisor_pid: Option<u32>
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        unsafe {
-            libc::kill(-(pid as i32), libc::SIGKILL);
-        }
+        platform::kill_process_tree(pid);
     }
     if read_status(root)
         .map(|status| !status.is_ready())
@@ -469,10 +403,7 @@ fn write_stopped_status(root: &Path) {
             "updatedAt".into(),
             json!(chrono::Utc::now().timestamp_millis()),
         );
-        let tmp = path.with_extension("json.tmp");
-        if fs::write(&tmp, serde_json::to_vec(&value).unwrap_or_default()).is_ok() {
-            let _ = fs::rename(tmp, path);
-        }
+        let _ = platform::atomic_write(&path, serde_json::to_vec(&value).unwrap_or_default());
     }
 }
 
@@ -490,14 +421,7 @@ fn spawn_reaper(root: &Path) -> Result<()> {
         .stdin(Stdio::null())
         .stdout(Stdio::from(log))
         .stderr(Stdio::from(log_err));
-    unsafe {
-        command.pre_exec(|| {
-            if libc::setsid() == -1 {
-                return Err(std::io::Error::last_os_error());
-            }
-            Ok(())
-        });
-    }
+    platform::prepare_detached(&mut command);
     let _ = command.spawn()?;
     Ok(())
 }
@@ -510,13 +434,13 @@ fn ensure_login_credentials(root: &Path) -> Result<()> {
     let credentials = dir.join("credentials.json");
     if !credentials.exists() {
         fs::write(&credentials, b"{}")?;
-        fs::set_permissions(&credentials, fs::Permissions::from_mode(0o600))?;
+        platform::set_secret_permissions(&credentials)?;
     }
     let secret = dir.join("credential-secret");
     if !secret.exists() {
         let secret_value = format!("{}{}", Uuid::new_v4(), Uuid::new_v4());
         fs::write(&secret, secret_value)?;
-        fs::set_permissions(&secret, fs::Permissions::from_mode(0o600))?;
+        platform::set_secret_permissions(&secret)?;
     }
     Ok(())
 }
@@ -567,12 +491,7 @@ pub async fn login(root: &Path, binary: &Path, provider: Option<&str>) -> Result
         "Open this URL to sign in:
 {url}"
     );
-    let _ = Command::new("xdg-open")
-        .arg(url)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
+    platform::open_browser(url);
 
     let deadline = Instant::now() + Duration::from_secs(300);
     loop {
@@ -603,7 +522,7 @@ pub async fn login(root: &Path, binary: &Path, provider: Option<&str>) -> Result
 pub async fn run_reaper(root: &Path, binary: &Path) -> Result<()> {
     debug_log(format!("[reaper] watching {}", root.display()));
     loop {
-        if let Some(_lock) = try_lock_exclusive(root, "acp-clients.lock")? {
+        if let Some(_lock) = FileLock::try_exclusive(root, "acp-clients.lock")? {
             debug_log(format!("[reaper] acquired lock {}", root.display()));
             let owner = read_owner(root);
             let ondemand = owner

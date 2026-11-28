@@ -1175,6 +1175,7 @@ dependencies = [
  "tokio-tungstenite",
  "ureq",
  "uuid",
+ "windows-sys",
 ]
 
 [[package]]
