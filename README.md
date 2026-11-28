@@ -83,28 +83,28 @@ multi-instance zcode-acp-native 2
 
 ## Nix
 
-The repository has a flake:
+This repository is the canonical flake for the whole stack:
 
 ```bash
-nix build .#zcode-acp-native
+nix build .#zcode-acp-native .#zcode-server .#zcode-acp-tui
 ```
 
-For NixOS, `nix/module.nix` (also exported as `nixosModules.default`) only
-installs the binaries and pins the server path/root. It does **not** create a
-systemd unit; the on-demand lifecycle belongs to the bridge.
+It exposes `zcode-acp-native`, `zcode-acp-tui`, `zcode-tui`, `zcode-server`,
+`zcode-cli` and `zcode`, plus `overlays.default` and
+`nixosModules.default`.
+
+For NixOS, the module only installs the binaries and pins the server
+path/root. It does **not** create a systemd unit; the on-demand lifecycle
+belongs to the bridge.
 
 ```nix
 modules.zcode-acp-native = {
   enable = true;
-  package = inputs.zcode-acp-native.packages.${system}.default;
-  serverPackage = nur-DataEraserC.legacyPackages.${system}.zcode-server;
-  # serverRoot = "/home/me/.zcode/server";  # default anyway
-  # takeOver = false;
 };
 ```
 
-The same source is vendored in `nur-packages` as `zcode-acp-native` until the
-repository is published.
+Full documentation lives in [`docs/`](docs/) and is built with VitePress
+(English default, Chinese under `/zh/`).
 
 ## ACP surface
 
