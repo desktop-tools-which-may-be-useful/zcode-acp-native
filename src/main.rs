@@ -24,7 +24,7 @@ struct Cli {
     #[arg(long, global = true)]
     take_over: bool,
 
-    /// Never share: start/own a private server (implied by MULTI_INSTANCE).
+    /// Use an instance-local server (implied by MULTI_INSTANCE).
     #[arg(long, global = true)]
     private: bool,
 

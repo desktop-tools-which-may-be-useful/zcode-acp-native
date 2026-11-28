@@ -105,9 +105,11 @@ also runs in private mode unconditionally.
 Private mode:
 
 - server is a child in its own session/process group
-- `PR_SET_PDEATHSIG=SIGTERM` on the supervisor so `SIGKILL` of the bridge
-  still tears down the server
-- no shared lock, no reaper, no attachment to another wrapper's server
+- no PDEATHSIG tied to one bridge: several bridges (chat + terminal) in the
+  same instance share one server; the detached reaper cleans up after the
+  last one exits or is SIGKILLed
+- shared lock + reaper, but only within this instance root; never attach to
+  another instance's or the desktop's server
 - on exit: graceful `zcode-server stop`, then group `SIGTERM`/`SIGKILL`
 
 ## Desktop coexistence
