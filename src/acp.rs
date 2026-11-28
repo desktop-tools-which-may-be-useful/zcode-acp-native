@@ -1422,14 +1422,46 @@ fn config_from_snapshot(snapshot: &Value) -> Vec<Value> {
             }
         }
     }
-    let mut config = vec![json!({
-        "id": "model",
-        "name": "Model",
-        "category": "model",
-        "type": "select",
-        "currentValue": current_value,
-        "options": options,
-    })];
+    // zcode has a real build/plan/edit/guarded/yolo mode and setMode is
+    // already wired in set_config_option, so expose it as a select too.
+    let mode = snapshot
+        .get("session")
+        .and_then(|session| session.get("mode"))
+        .and_then(Value::as_str)
+        .unwrap_or("build");
+    let mode_options = default_modes()
+        .get("availableModes")
+        .and_then(Value::as_array)
+        .map(|modes| {
+            modes
+                .iter()
+                .map(|entry| {
+                    json!({
+                        "value": entry.get("id").cloned().unwrap_or(Value::Null),
+                        "name": entry.get("name").cloned().unwrap_or(Value::Null),
+                    })
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let mut config = vec![
+        json!({
+            "id": "mode",
+            "name": "Mode",
+            "category": "mode",
+            "type": "select",
+            "currentValue": mode,
+            "options": mode_options,
+        }),
+        json!({
+            "id": "model",
+            "name": "Model",
+            "category": "model",
+            "type": "select",
+            "currentValue": current_value,
+            "options": options,
+        }),
+    ];
     if !reasoning_levels.is_empty() {
         let current_level = current
             .get("options")
