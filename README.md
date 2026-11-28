@@ -116,7 +116,9 @@ modules.zcode-acp-native = {
 };
 ```
 
-Full documentation lives in [`docs/`](docs/) and is built with VitePress
+Full documentation is published at
+<https://desktop-tools-which-may-be-useful.github.io/zcode-acp-native/> and
+lives in [`docs/`](docs/); it is built with VitePress
 (English default, Chinese under `/zh/`).
 
 ## ACP surface
