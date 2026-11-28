@@ -5,6 +5,8 @@
 //! `session/request_permission` and `elicitation/create`.
 
 use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -76,6 +78,7 @@ struct Prompt {
 }
 
 pub struct Bridge {
+    root: PathBuf,
     client: Arc<ZcodeClient>,
     out: mpsc::UnboundedSender<Value>,
     requester: Requester,
@@ -88,12 +91,14 @@ pub struct Bridge {
 
 impl Bridge {
     pub fn new(
+        root: PathBuf,
         client: Arc<ZcodeClient>,
         out: mpsc::UnboundedSender<Value>,
         inbound: mpsc::UnboundedSender<Inbound>,
     ) -> Self {
         let pending: ClientPending = Arc::new(Mutex::new(HashMap::new()));
         Self {
+            root,
             client,
             out: out.clone(),
             requester: Requester {
@@ -329,7 +334,8 @@ impl Bridge {
             .ok_or_else(|| anyhow!("createSession returned no sessionId"))?
             .to_string();
         let modes = modes_from_snapshot(&snapshot);
-        let config = config_from_snapshot(&snapshot);
+        let plan = self.read_plan(&session_id);
+        let config = Self::with_plan_option(config_from_snapshot(&snapshot), plan);
         let model_defaults = model_defaults(&snapshot);
         let listen_id = self.subscribe(&cwd, &session_id).await?;
         self.sessions.insert(
@@ -415,7 +421,10 @@ impl Bridge {
             .unwrap_or_else(default_modes);
         let config = snapshot
             .as_ref()
-            .map(config_from_snapshot)
+            .map(|snapshot| {
+                let plan = self.read_plan(&session_id);
+                Self::with_plan_option(config_from_snapshot(snapshot), plan)
+            })
             .unwrap_or_default();
         let model_defaults = snapshot.as_ref().map(model_defaults).unwrap_or_default();
         let listen_id = self.subscribe(&cwd, &session_id).await?;
@@ -620,6 +629,87 @@ impl Bridge {
         });
     }
 
+    fn plan_path(&self, session_id: &str) -> PathBuf {
+        let safe: String = session_id
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        self.root
+            .join("run/plan-state")
+            .join(format!("{safe}.json"))
+    }
+
+    fn read_plan(&self, session_id: &str) -> bool {
+        fs::read_to_string(self.plan_path(session_id))
+            .ok()
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+            .and_then(|value| value.get("plan").and_then(Value::as_bool))
+            .unwrap_or(false)
+    }
+
+    fn write_plan(&self, session_id: &str, plan: bool) {
+        let path = self.plan_path(session_id);
+        if let Some(parent) = path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        let record = json!({ "plan": plan });
+        let tmp = path.with_extension(format!("json.tmp-{}", std::process::id()));
+        if fs::write(&tmp, serde_json::to_vec(&record).unwrap_or_default()).is_ok() {
+            let _ = fs::rename(&tmp, &path);
+        }
+    }
+
+    fn with_plan_option(mut config: Vec<Value>, plan: bool) -> Vec<Value> {
+        if !config
+            .iter()
+            .any(|option| option.get("id") == Some(&json!("plan")))
+        {
+            config.push(json!({
+                "id": "plan",
+                "name": "Plan mode",
+                "category": "mode",
+                "type": "boolean",
+                "currentValue": plan,
+            }));
+        }
+        config
+    }
+
+    fn update_plan_option(&mut self, session_id: &str, plan: bool) {
+        self.write_plan(session_id, plan);
+        if let Some(session) = self.sessions.get_mut(session_id) {
+            for option in &mut session.config {
+                if option.get("id") == Some(&json!("plan")) {
+                    option["currentValue"] = json!(plan);
+                }
+            }
+        }
+    }
+
+    fn base_mode(&self, session_id: &str) -> String {
+        self.sessions
+            .get(session_id)
+            .and_then(|session| {
+                session.config.iter().find_map(|option| {
+                    if option.get("id") == Some(&json!("mode")) {
+                        option
+                            .get("currentValue")
+                            .and_then(Value::as_str)
+                            .map(str::to_string)
+                    } else {
+                        None
+                    }
+                })
+            })
+            .unwrap_or_else(|| "build".to_string())
+    }
+
     async fn apply_mode(
         &mut self,
         session_id: &str,
@@ -673,6 +763,17 @@ impl Bridge {
             .get(&session_id)
             .map(|session| session.workspace.clone())
             .ok_or_else(|| anyhow!("unknown session: {session_id}"))?;
+        if mode == "plan" {
+            let _ = self.apply_mode(&session_id, &workspace, "plan").await?;
+            self.update_plan_option(&session_id, true);
+            let modes = self
+                .sessions
+                .get(&session_id)
+                .map(|session| session.modes.clone())
+                .unwrap_or_else(default_modes);
+            self.reply_ok(id, json!({ "modes": modes }));
+            return Ok(());
+        }
         let snapshot = self.apply_mode(&session_id, &workspace, &mode).await?;
         // zcode CLI implements plan as planEnabled=true with mode "build":
         // safeParse rejects "plan" as a mode, so the snapshot cannot report
@@ -688,6 +789,9 @@ impl Bridge {
                 .to_string()
         };
         self.update_mode_state(&session_id, &persisted);
+        if self.read_plan(&session_id) {
+            self.update_plan_option(&session_id, false);
+        }
         let modes = self
             .sessions
             .get(&session_id)
@@ -715,6 +819,30 @@ impl Bridge {
             return Err(anyhow!("unknown session: {session_id}"));
         };
         let workspace = session.workspace.clone();
+
+        if config_id == "plan" {
+            let enabled = if params.get("type").and_then(Value::as_str) == Some("boolean")
+                || value.is_boolean()
+            {
+                value.as_bool().unwrap_or(false)
+            } else {
+                return Err(anyhow!("plan option requires a boolean value"));
+            };
+            let target = if enabled {
+                "plan".to_string()
+            } else {
+                self.base_mode(&session_id)
+            };
+            let _ = self.apply_mode(&session_id, &workspace, &target).await?;
+            self.update_plan_option(&session_id, enabled);
+            let config = self
+                .sessions
+                .get(&session_id)
+                .map(|session| session.config.clone())
+                .unwrap_or_default();
+            self.reply_ok(id, json!({ "configOptions": config }));
+            return Ok(());
+        }
 
         let result = match config_id {
             "model" => {
@@ -809,7 +937,8 @@ impl Bridge {
                     self.reply_ok(id, json!({ "modes": modes, "configOptions": config }));
                     return Ok(());
                 }
-                let config = config_from_snapshot(&snapshot);
+                let plan = self.read_plan(&session_id);
+                let config = Self::with_plan_option(config_from_snapshot(&snapshot), plan);
                 if let Some(session) = self.sessions.get_mut(&session_id) {
                     if !config.is_empty() {
                         session.config = config.clone();
@@ -1532,6 +1661,7 @@ fn config_from_snapshot(snapshot: &Value) -> Vec<Value> {
         .map(|modes| {
             modes
                 .iter()
+                .filter(|entry| entry.get("id").and_then(Value::as_str) != Some("plan"))
                 .map(|entry| {
                     json!({
                         "value": entry.get("id").cloned().unwrap_or(Value::Null),
@@ -1541,6 +1671,13 @@ fn config_from_snapshot(snapshot: &Value) -> Vec<Value> {
                 .collect::<Vec<_>>()
         })
         .unwrap_or_default();
+    let mut mode_options = mode_options;
+    if !mode_options
+        .iter()
+        .any(|option| option.get("value") == Some(&json!("auto")))
+    {
+        mode_options.push(json!({ "value": "auto", "name": "Auto" }));
+    }
     let mut config = vec![
         json!({
             "id": "mode",
@@ -1580,6 +1717,7 @@ fn config_from_snapshot(snapshot: &Value) -> Vec<Value> {
 pub async fn run_acp(
     client: Arc<ZcodeClient>,
     mut events: mpsc::UnboundedReceiver<Event>,
+    root: &Path,
 ) -> Result<()> {
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Value>();
     let (in_tx, mut in_rx) = mpsc::unbounded_channel::<Inbound>();
@@ -1626,7 +1764,7 @@ pub async fn run_acp(
         });
     }
 
-    let mut bridge = Bridge::new(client, out_tx.clone(), in_tx.clone());
+    let mut bridge = Bridge::new(root.to_path_buf(), client, out_tx.clone(), in_tx.clone());
     loop {
         tokio::select! {
             inbound = in_rx.recv() => {

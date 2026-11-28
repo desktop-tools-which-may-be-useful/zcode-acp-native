@@ -74,5 +74,5 @@ async fn run_bridge(root: &std::path::Path) -> Result<()> {
         status.host.as_str()
     };
     let (client, events) = rpc::ZcodeClient::connect(host, status.port, &token).await?;
-    acp::run_acp(client, events).await
+    acp::run_acp(client, events, root).await
 }
