@@ -273,6 +273,16 @@ impl ServerGuard {
     }
 
     async fn ensure_private(root: &Path, binary: &Path) -> Result<Self> {
+        // A private root is instance-local, but several bridges in the same
+        // instance (WebMux chat plus the Martty terminal) still share one
+        // server. Use the same refcounted lifecycle as on-demand servers;
+        // only the root/service discovery differs.
+        let clients = FileLock {
+            file: open_lock(root, "acp-clients.lock")?,
+        };
+        flock(&clients.file, libc::LOCK_SH)?;
+        let start = lock_exclusive(root, "acp-start.lock")?;
+
         if !is_healthy(root) && !credentials_available(root) {
             let instance = std::env::var("MULTI_INSTANCE").unwrap_or_default();
             bail!(
@@ -286,35 +296,36 @@ impl ServerGuard {
                 }
             );
         }
+
+        let mut owned = false;
+        let mut supervisor_pid = None;
         if is_healthy(root) {
-            // An instance-local server from an earlier run; use it, but do
-            // not claim ownership (we did not start it).
-            return Ok(Self {
-                root: root.to_path_buf(),
-                binary: binary.to_path_buf(),
-                private: true,
-                owned: false,
-                service_owned: false,
-                supervisor_pid: read_status(root).map(|status| status.pid),
-                clients_lock: None,
-                private_child: None,
-            });
+            if let Some(owner) = read_owner(root) {
+                if owner.mode == "ondemand" || owner.mode == "private" {
+                    owned = true;
+                    supervisor_pid = Some(owner.supervisor_pid);
+                }
+            }
+        } else {
+            // No PDEATHSIG: the server's lifetime is refcounted by the shared
+            // lock and the detached reaper, so one bridge exiting must not
+            // kill a server still used by another bridge.
+            supervisor_pid = Some(spawn_server(root, binary, false).await?);
+            owned = true;
+            write_owner(root, "ondemand", supervisor_pid.unwrap())?;
+            spawn_reaper(root)?;
         }
-        let child = spawn_server_process(root, binary, true)?;
-        let pid = child.id();
-        write_owner(root, "private", pid)?;
-        let mut guard = Self {
+        drop(start);
+        Ok(Self {
             root: root.to_path_buf(),
             binary: binary.to_path_buf(),
-            private: true,
-            owned: true,
+            private: false,
+            owned,
             service_owned: false,
-            supervisor_pid: Some(pid),
-            clients_lock: None,
-            private_child: Some(child),
-        };
-        wait_ready(root, guard.private_child.as_mut()).await?;
-        Ok(guard)
+            supervisor_pid,
+            clients_lock: Some(clients),
+            private_child: None,
+        })
     }
 
     /// Performs the last-client shutdown, if this guard owns the server.

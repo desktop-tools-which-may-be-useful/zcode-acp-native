@@ -30,7 +30,7 @@ Three modes, chosen automatically:
 | `zcode-server` is managed by the desktop (`service/` descriptor or `serviceRegistered`) and healthy | **attach only**, never stop |
 | the same, but not running | refuse to start (unless `--take-over`) |
 | no service descriptor, no server | start an **on-demand shared** server and stop it when the last bridge exits |
-| `--private` or `MULTI_INSTANCE` is set | start an instance-local server as a child (PDEATHSIG), never share |
+| `--private` or `MULTI_INSTANCE` is set | start an instance-local server shared by every bridge in that instance, never attach to another instance |
 
 On-demand sharing is refcounted with `flock` on `run/acp-clients.lock`:
 
