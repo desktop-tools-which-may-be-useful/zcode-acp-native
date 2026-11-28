@@ -94,7 +94,7 @@ stdenv.mkDerivation {
   meta = {
     description = "TUI workspace bundle used by the ZCode CLI";
     homepage = "https://zcode.z.ai/";
-    license = lib.licenses.asl2;
+    license = lib.licenses.asl20;
     platforms = [
       "x86_64-linux"
       "aarch64-linux"
