@@ -69,6 +69,7 @@ const sidebarZh = sidebarEn.map((group) => ({
 }))
 
 export default defineConfig({
+  base: '/zcode-acp-native/',
   title: 'ZCode ACP Stack',
   description: 'Native ACP bridge, terminal front end and server packaging for ZCode',
   lastUpdated: true,
