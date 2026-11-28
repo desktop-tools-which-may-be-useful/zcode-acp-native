@@ -8,8 +8,10 @@
 //!     naturally finds nothing in a multi-instance root.
 
 use crate::config::is_our_instance;
+use crate::rpc::ZcodeClient;
 use std::fs::{self, File, OpenOptions};
 use std::os::fd::AsRawFd;
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -18,6 +20,7 @@ use std::time::{Duration, Instant};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use uuid::Uuid;
 
 fn debug_log(message: String) {
     if std::env::var("ZCODE_ACP_DEBUG")
@@ -501,6 +504,102 @@ fn spawn_reaper(root: &Path) -> Result<()> {
 
 /// `zcode-acp-native reaper` — exits once it has stopped an abandoned
 /// on-demand server. Holds no shared claim, so a live ACP client blocks it.
+fn ensure_login_credentials(root: &Path) -> Result<()> {
+    let dir = root.join("credentials");
+    fs::create_dir_all(&dir)?;
+    let credentials = dir.join("credentials.json");
+    if !credentials.exists() {
+        fs::write(&credentials, b"{}")?;
+        fs::set_permissions(&credentials, fs::Permissions::from_mode(0o600))?;
+    }
+    let secret = dir.join("credential-secret");
+    if !secret.exists() {
+        let secret_value = format!("{}{}", Uuid::new_v4(), Uuid::new_v4());
+        fs::write(&secret, secret_value)?;
+        fs::set_permissions(&secret, fs::Permissions::from_mode(0o600))?;
+    }
+    Ok(())
+}
+
+/// Sign in through zcode-server's own OAuth service. The resulting tokens are
+/// written by the server into this root's credential store, encrypted with the
+/// local credential-secret, so the ACP bridge can use them headlessly.
+pub async fn login(root: &Path, binary: &Path, provider: Option<&str>) -> Result<()> {
+    ensure_login_credentials(root)?;
+    let mut guard = ServerGuard::ensure(root, binary, false).await?;
+    let status = read_status(root)
+        .ok_or_else(|| anyhow::anyhow!("zcode-server status is missing after startup"))?;
+    if !status.is_ready() {
+        bail!("zcode-server is not ready (state={})", status.state);
+    }
+    let token =
+        read_token(root).ok_or_else(|| anyhow::anyhow!("zcode-server ingress token is missing"))?;
+    let host = if status.host.is_empty() {
+        "127.0.0.1"
+    } else {
+        status.host.as_str()
+    };
+    let (client, _events) = ZcodeClient::connect(host, status.port, &token).await?;
+
+    let providers = client
+        .call("oauth", "getProviders", vec![], Duration::from_secs(30))
+        .await?;
+    let Some(provider) = provider else {
+        println!("{}", serde_json::to_string_pretty(&providers)?);
+        println!("\nChoose one with --provider <id>, e.g. --provider zai_cn");
+        guard.shutdown().await;
+        return Ok(());
+    };
+
+    let started = client
+        .call(
+            "oauth",
+            "startOAuth",
+            vec![json!(provider)],
+            Duration::from_secs(30),
+        )
+        .await?;
+    let url = started
+        .get("authorizeUrl")
+        .and_then(Value::as_str)
+        .ok_or_else(|| anyhow::anyhow!("startOAuth returned no authorizeUrl"))?;
+    println!(
+        "Open this URL to sign in:
+{url}"
+    );
+    let _ = Command::new("xdg-open")
+        .arg(url)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+
+    let deadline = Instant::now() + Duration::from_secs(300);
+    loop {
+        if Instant::now() > deadline {
+            bail!("OAuth flow timed out after 300 seconds");
+        }
+        match client
+            .call("oauth", "pollPendingOAuth", vec![], Duration::from_secs(30))
+            .await
+        {
+            Ok(result) if result.is_null() => {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+            Ok(result) => {
+                println!("Sign-in result: {}", serde_json::to_string(&result)?);
+                break;
+            }
+            Err(error) if error.message.contains("expired") => {
+                bail!("OAuth flow expired: {}", error.message);
+            }
+            Err(error) => bail!("OAuth poll failed: {}", error.message),
+        }
+    }
+    guard.shutdown().await;
+    Ok(())
+}
+
 pub async fn run_reaper(root: &Path, binary: &Path) -> Result<()> {
     debug_log(format!("[reaper] watching {}", root.display()));
     loop {

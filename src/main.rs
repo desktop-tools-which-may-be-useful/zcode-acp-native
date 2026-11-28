@@ -41,6 +41,12 @@ struct Cli {
 enum Command {
     /// Detached equivalent of the last-client cleanup (started automatically).
     Reaper,
+    /// Sign in a server root through zcode-server's OAuth service.
+    Login {
+        /// OAuth provider id (zai, zai_cn or bigmodel); prints providers when omitted.
+        #[arg(long)]
+        provider: Option<String>,
+    },
 }
 
 #[tokio::main]
@@ -52,6 +58,9 @@ async fn main() -> Result<()> {
 
     if matches!(cli.command, Some(Command::Reaper)) {
         return server::run_reaper(&config.root, &binary).await;
+    }
+    if let Some(Command::Login { provider }) = &cli.command {
+        return server::login(&config.root, &binary, provider.as_deref()).await;
     }
 
     let mut guard = server::ServerGuard::ensure(&config.root, &binary, config.take_over).await?;
