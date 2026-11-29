@@ -7,7 +7,7 @@
 }:
 rustPlatform.buildRustPackage {
   pname = "zcode-acp-native";
-  version = "0.2.0";
+  version = "0.2.1";
   src = self;
   cargoLock.lockFile = "${self}/Cargo.lock";
   cargoBuildFlags = [ "-p" "zcode-acp-native" ];

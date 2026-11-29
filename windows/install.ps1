@@ -1,5 +1,5 @@
 param(
-  [string]$Version = '0.2.0',
+  [string]$Version = '0.2.1',
   [string]$InstallDir = "$env:LOCALAPPDATA\Programs\zcode-acp-native",
   [switch]$Uninstall
 )
