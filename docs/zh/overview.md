@@ -13,14 +13,16 @@ ZCode agent，可以用桌面端，也可以完全不用。
 
 ## 工作方式
 
-```text
-ACP 客户端（WebMux / Zed / JetBrains / Martty）
-        │ ACP（stdio NDJSON JSON-RPC）
-        ▼
-zcode-acp-native
-        │ WS /ws + Bearer ingress-token
-        ▼
-zcode-server ──stdio──▶ zcode CLI agent
+```mermaid
+flowchart TD
+    client["ACP 客户端<br/>WebMux · Zed · JetBrains · Martty"]
+    bridge["zcode-acp-native"]
+    server["zcode-server"]
+    agent["zcode CLI agent"]
+
+    client -->|"ACP · stdio NDJSON JSON-RPC"| bridge
+    bridge -->|"WS /ws + Bearer ingress-token"| server
+    server -->|"stdio"| agent
 ```
 
 bridge 把 ACP 翻译成 server 的本地 WebSocket RPC。server 负责凭据、项目和

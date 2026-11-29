@@ -1,4 +1,5 @@
 import { defineConfig } from 'vitepress'
+import { withMermaid } from 'vitepress-plugin-mermaid'
 
 const github = 'https://github.com/desktop-tools-which-may-be-useful/zcode-acp-native'
 
@@ -69,7 +70,7 @@ const sidebarZh = sidebarEn
       })),
   }))
 
-export default defineConfig({
+export default withMermaid(defineConfig({
   base: '/zcode-acp-native/',
   title: 'ZCode ACP Stack',
   description: 'Native ACP bridge, terminal front end and server packaging for ZCode',
@@ -92,4 +93,4 @@ export default defineConfig({
       themeConfig: { nav: navZh, sidebar: sidebarZh, editLink: { pattern: `${github}/edit/main/docs/:path`, text: '编辑此页' } },
     },
   },
-})
+}))

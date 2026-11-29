@@ -6,14 +6,22 @@ Node fork.
 
 ## Architecture
 
-```text
-ACP client (WebMux / Zed / JetBrains / Martty)
-        │ ACP (NDJSON JSON-RPC over stdio)
-        ▼
-zcode-acp-native
-        │ WS /ws + Bearer ingress-token
-        ▼
-zcode-server ──stdio──▶ zcode CLI agent
+```mermaid
+flowchart TD
+    client["ACP client<br/>WebMux · Zed · JetBrains · Martty"]
+
+    subgraph workspace["Rust workspace"]
+        adapter["zcode-acp-native<br/>ACP session state · dispatch · events"]
+        rpc["zcode-server-client<br/>VQL · WebSocket RPC · lifecycle"]
+    end
+
+    server["zcode-server"]
+    agent["zcode CLI agent"]
+
+    client -->|"ACP · NDJSON JSON-RPC over stdio"| adapter
+    adapter --> rpc
+    rpc -->|"WS /ws + Bearer ingress-token"| server
+    server -->|"stdio"| agent
 ```
 
 The Rust workspace has two crates:

@@ -4,14 +4,16 @@ A native (Rust) ACP stdio bridge for a **running** [zcode-server]. It is
 independent of the desktop app and of the Node `zcode-acp` fork: the bridge
 only speaks ACP on stdin/stdout and the server's local WebSocket RPC.
 
-```text
-WebMux / Zed / JetBrains
-        │ ACP (NDJSON JSON-RPC over stdio)
-        ▼
-zcode-acp-native
-        │ WS /ws + Bearer ingress-token (13-byte frames + VQL)
-        ▼
-zcode-server  ──stdio──▶  zcode CLI agent (one per workspace)
+```mermaid
+flowchart TD
+    client["WebMux / Zed / JetBrains / Martty"]
+    bridge["zcode-acp-native"]
+    server["zcode-server"]
+    agent["zcode CLI agent<br/>(one per workspace)"]
+
+    client -->|"ACP · NDJSON JSON-RPC over stdio"| bridge
+    bridge -->|"WS /ws + Bearer ingress-token<br/>13-byte frames + VQL"| server
+    server -->|"stdio"| agent
 ```
 
 ## Why a separate process
@@ -50,13 +52,13 @@ the supervisor.
 
 `--server-root` is a **data** directory, never an executable location:
 
-```text
-~/.zcode/server/            # default; maps dataBaseDir back to ~/.zcode
-├── run/                    # status.json, ingress-token, locks
-├── credentials/            # per-root credentials
-├── releases/               # unused when the binary comes from the store
-└── install.json
-```
+| Path | Purpose |
+|---|---|
+| `~/.zcode/server/` | default root; maps the data base back to `~/.zcode` |
+| `run/` | `status.json`, `ingress-token`, locks |
+| `credentials/` | per-root credentials |
+| `releases/` | unused when the binary comes from the store |
+| `install.json` | ownership marker |
 
 Only `.../.zcode/server` makes zcode-server share `~/.zcode`'s credentials and
 session store. Any other root is a separate account/state tree. The binary is

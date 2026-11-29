@@ -13,14 +13,16 @@ ZCode ACP Stack lets ACP clients drive ZCode agents through a local
 
 ## How it works
 
-```text
-ACP client (WebMux / Zed / JetBrains / Martty)
-        │ ACP (NDJSON JSON-RPC over stdio)
-        ▼
-zcode-acp-native
-        │ WS /ws + Bearer ingress-token
-        ▼
-zcode-server ──stdio──▶ zcode CLI agent
+```mermaid
+flowchart TD
+    client["ACP client<br/>WebMux · Zed · JetBrains · Martty"]
+    bridge["zcode-acp-native"]
+    server["zcode-server"]
+    agent["zcode CLI agent"]
+
+    client -->|"ACP · NDJSON JSON-RPC over stdio"| bridge
+    bridge -->|"WS /ws + Bearer ingress-token"| server
+    server -->|"stdio"| agent
 ```
 
 The bridge translates ACP to the server's local WebSocket RPC. The server owns
