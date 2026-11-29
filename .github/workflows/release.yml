@@ -51,12 +51,12 @@ jobs:
             asset: zcode-acp-native-aarch64-linux.tar.gz
             martty: '@openma/martty-linux-arm64'
             windows_tui: false
-          - os: macos-13
+          - os: macos-15-intel
             target: x86_64-apple-darwin
             asset: zcode-acp-native-x86_64-macos.tar.gz
             martty: '@openma/martty-darwin-x64'
             windows_tui: false
-          - os: macos-14
+          - os: macos-15
             target: aarch64-apple-darwin
             asset: zcode-acp-native-aarch64-macos.tar.gz
             martty: '@openma/martty-darwin-arm64'
