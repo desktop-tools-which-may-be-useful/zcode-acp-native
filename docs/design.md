@@ -4,6 +4,26 @@ This file records why the bridge is shaped this way and which zcode-server
 behaviors were verified against 4.0.0. It is deliberately independent of the
 Node fork.
 
+## Architecture
+
+```text
+ACP client (WebMux / Zed / JetBrains / Martty)
+        │ ACP (NDJSON JSON-RPC over stdio)
+        ▼
+zcode-acp-native
+        │ WS /ws + Bearer ingress-token
+        ▼
+zcode-server ──stdio──▶ zcode CLI agent
+```
+
+The Rust workspace has two crates:
+
+- `zcode-server-client` — VQL, WebSocket RPC, server lifecycle, platform adapters
+- `zcode-acp-native` — ACP session state, method dispatch, event translation
+
+`zcode-server-client` answers "how do we talk to zcode-server"; `zcode-acp-native`
+answers "how do we expose that as ACP".
+
 ## Root semantics
 
 `zcode-server` resolves a layout from `--server-root`:

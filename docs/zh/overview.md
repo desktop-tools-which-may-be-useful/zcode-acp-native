@@ -1,38 +1,43 @@
 # 概览
 
-本仓库打包 ZCode 的原生 ACP bridge，以及运行它所需的本地 `zcode-server`。
+ZCode ACP Stack 让 ACP 客户端通过本地 [zcode-server](https://zcode.z.ai/) 驱动
+ZCode agent，可以用桌面端，也可以完全不用。
+
+## 为什么用它
+
+- 继续用 WebMux、Zed、JetBrains 或 Martty，不需要改变工作流。
+- 可以跑在服务器或无桌面环境，不需要桌面客户端。
+- 多个账号并行使用，每个账号有独立的 root 和 session。
+- server 按需启动，最后一个客户端退出后自动停止。
+- 聊天和终端可以继续同一个会话。
+
+## 工作方式
 
 ```text
-WebMux / Zed / JetBrains / Martty
+ACP 客户端（WebMux / Zed / JetBrains / Martty）
         │ ACP（stdio NDJSON JSON-RPC）
         ▼
 zcode-acp-native
         │ WS /ws + Bearer ingress-token
         ▼
-zcode-server  ──stdio──▶  zcode CLI agent
+zcode-server ──stdio──▶ zcode CLI agent
 ```
 
-bridge 只做协议转换：它不启动 vendor CLI，也不依赖桌面客户端。它会 attach 到已运行的 server，或在非桌面管理的 root 上启动一个带引用计数的 server。
+bridge 把 ACP 翻译成 server 的本地 WebSocket RPC。server 负责凭据、项目和
+session；bridge 负责 ACP session 状态。
 
-## 仓库内容
+## 包含的包
 
 - `zcode-acp-native` — Rust ACP stdio bridge
 - `zcode-acp-tui` — 基于 Martty 的终端前端
+- `zcode-server` — headless vendor server
 - `zcode-tui` — 重新构建的 `@zcode/tui` bundle
-- `zcode-server` — headless vendor server derivation
 - `zcode-cli` / `zcode` — 用于 provider 表格的上游资源
-- Nix flake packages、overlay 与 NixOS 模块
-- 通用 Linux 安装脚本与 Windows 打包脚本
 
-## 仓库结构
+## 开始使用
 
-Rust 实现拆成两个 crate：
+- [安装](./install.md)
+- [登录](./login.md)
+- [使用](./usage.md)
 
-```text
-crates/zcode-server-client/   vendor RPC（VQL + WebSocket）、生命周期、平台适配
-crates/zcode-acp-native/      ACP adapter：session 状态、方法分发、事件翻译
-```
-
-前者负责"如何和 zcode-server 通信"，后者负责"如何把它暴露成 ACP"。
-
-继续阅读：[安装](./install.md)、[登录](./login.md) 或 [使用](./usage.md)。
+技术细节见 [生命周期](./lifecycle.md) 和 [协议](./protocol.md)。

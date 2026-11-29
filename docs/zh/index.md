@@ -13,30 +13,32 @@ hero:
       text: 使用
       link: /zh/usage
     - theme: alt
-      text: 架构总览
-      link: /zh/overview
+      text: 技术
+      link: /zh/protocol
 
 features:
-  - title: 标准 ACP
-    details: 基于 stdio 的 NDJSON JSON-RPC，兼容 WebMux、Zed、JetBrains、Martty 等 ACP 客户端。
-    link: /zh/protocol
-    linkText: 协议参考
-  - title: 清晰的两层结构
-    details: zcode-server-client 负责厂商 VQL 与 WebSocket 通信；zcode-acp-native 负责 session 状态、方法分发与事件翻译。
-    link: /zh/overview
-    linkText: 查看结构
-  - title: 引用计数的生命周期
-    details: 可 attach 到桌面客户端管理的 server，也可按需启动，使用 flock 引用计数与独立的回收进程。
+  - title: 接入你现有的客户端
+    details: 通过标准 ACP 支持 WebMux、Zed、JetBrains 和 Martty，不需要换编辑器或聊天界面。
+    link: /zh/integrations
+    linkText: 查看集成
+  - title: 不需要桌面端
+    details: 可以跑在服务器或无桌面环境；自动 attach 本地 zcode-server，或按需启动一个。
+    link: /zh/usage
+    linkText: 无桌面运行
+  - title: 多账号隔离
+    details: 每个账号独立 root、凭据和 session 库，可以并行运行。
+    link: /zh/accounts
+    linkText: 配置多账号
+  - title: 零维护的 server
+    details: 第一个客户端连接时启动，最后一个退出后停止；崩溃时有 reaper 兜底。
     link: /zh/lifecycle
-    linkText: 生命周期说明
-  - title: 每个 root 独立登录
-    details: 每个 server root 独立 OAuth 登录，使用文件形式的 credential secret 与 server 共享。
-    link: /zh/login
-    linkText: 登录
-  - title: 全平台打包
-    details: Nix flake、overlay 与 NixOS 模块，通用 Linux 安装脚本，Windows 资源与 Scoop bucket。
+    linkText: 清理机制
+  - title: 聊天和终端共享会话
+    details: 在 WebMux 和 Martty 之间继续同一个会话，resume 时自动回放历史。
+    link: /zh/usage
+    linkText: 打开终端 UI
+  - title: 按你的方式安装
+    details: Nix flake、NixOS 模块、Scoop、通用 Linux 安装脚本或 Windows 安装器。
     link: /zh/install
     linkText: 选择安装方式
-  - title: 中英双语文档
-    details: 中英文文档发布到 GitHub Pages，可在导航栏切换语言。
 ---
