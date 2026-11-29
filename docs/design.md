@@ -90,27 +90,21 @@ The reaper never holds the shared lock and is safe to duplicate.
 If the server still has `runningTaskCount > 0`, the reaper waits instead of
 interrupting automation/background work.
 
-## Multi-instance
+## Private roots
 
-`modules/multi-instance` gives each instance a private `$HOME/.zcode` via
-bwrap. The default root `$HOME/.zcode/server` therefore points at that
-instance's own credentials and sessions, and remains compatible with
-`multi-instance zcode-cli N`.
+A root without a desktop service descriptor is private: the bridge starts an
+on-demand server for that root instead of attaching to a desktop-managed one.
 
-But bwrap does **not** unshare the network namespace. A global server is still
-reachable at `127.0.0.1:<port>`. The bridge must never scan ports; it reads
-only the current root's `run/status.json`. When `MULTI_INSTANCE` is present it
-also runs in private mode unconditionally.
+- the server is a child in its own session/process group
+- several bridges (chat + terminal) on the same root share one server; the
+  detached reaper cleans up after the last one exits or is SIGKILLed
+- the shared lock and reaper live on this root; the bridge never attaches to
+  another root's server
 
-Private mode:
+Different roots can still see a server listening on `127.0.0.1`. The bridge
+never scans ports; it reads only the selected root's `run/status.json`.
 
-- server is a child in its own session/process group
-- no PDEATHSIG tied to one bridge: several bridges (chat + terminal) in the
-  same instance share one server; the detached reaper cleans up after the
-  last one exits or is SIGKILLed
-- shared lock + reaper on this instance root; never attach to another
-  instance's or the desktop's server (no service descriptor exists here)
-- on exit: graceful `zcode-server stop`, then group `SIGTERM`/`SIGKILL`
+On exit: graceful `zcode-server stop`, then group `SIGTERM`/`SIGKILL`.
 
 ## Desktop coexistence
 

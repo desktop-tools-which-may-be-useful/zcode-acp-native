@@ -2,12 +2,11 @@
 //!
 //! Rules (see docs/design.md):
 //!   * a service-owned root is attach-only; never started or stopped by us
-//!   * every other root (global on-demand or instance-local) uses the same
+//!   * every other root (default on-demand or custom) uses the same
 //!     refcounted lifecycle: a shared flock, last-client stop, and a detached
 //!     reaper after SIGKILL. The root decides locality; service detection
-//!     naturally finds nothing in a multi-instance root.
+//!     naturally finds nothing in a custom root.
 
-use crate::config::is_our_instance;
 use crate::platform::{self, FileLock};
 use crate::rpc::ZcodeClient;
 use std::fs::{self, OpenOptions};
@@ -172,15 +171,12 @@ impl ServerGuard {
             service_owned
         ));
         if !is_healthy(root) && !credentials_available(root) {
-            let instance = std::env::var("MULTI_INSTANCE")
-                .ok()
-                .filter(|value| is_our_instance(Some(value)))
-                .unwrap_or_else(|| "this root".to_string());
             bail!(
-                "zcode-server at {} has no credentials for {}. Log in once in the same \
-                 instance first, or configure a provider/API key.",
+                "zcode-server at {} has no credentials. Log in with \
+                 `zcode-acp-native login --provider <id> --server-root {}`, \
+                 or configure a provider/API key.",
                 root.display(),
-                instance
+                root.display()
             );
         }
         let mut owned = false;

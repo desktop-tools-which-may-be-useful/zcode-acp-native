@@ -5,7 +5,7 @@
 #
 #   zcode-acp-instance.sh \
 #     --from ~/.zcode/server \
-#     --to   ~/.local/state/multi-instance/zcode-cli/2/.zcode \
+#     --to   ~/.zcode-acp/2 \
 #     --provider bigmodel
 #
 # `--from` is a *server root*: a directory with credentials/credentials.json and

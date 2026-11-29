@@ -26,14 +26,6 @@ def main() -> int:
     # Accept either a data root (<root>/.zcode) or a server root directly.
     if os.path.isfile(os.path.join(root, "server", "credentials", "credentials.json")):
         root = os.path.join(root, "server")
-    if not CMD and "/zcode-cli/" in root.replace(os.sep, "/"):
-        print(
-            "error: a direct launch against a multi-instance root writes a host-path "
-            "install.json and breaks later sandboxed launches.\n"
-            "       Use ZCODE_ACP_CMD='multi-instance zcode-acp-native <N> --acp'.",
-            file=sys.stderr,
-        )
-        return 2
     if len(sys.argv) > 2:
         workspace = os.path.abspath(sys.argv[2])
     else:

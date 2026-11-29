@@ -6,6 +6,7 @@ const navEn = [
   { text: 'Overview', link: '/overview' },
   { text: 'Guide', link: '/quickstart' },
   { text: 'Install', link: '/install' },
+  { text: 'Login', link: '/login' },
   { text: 'Integrations', link: '/integrations' },
   { text: 'Reference', link: '/protocol' },
 ]
@@ -14,6 +15,7 @@ const navZh = [
   { text: '概览', link: '/zh/overview' },
   { text: '指南', link: '/zh/quickstart' },
   { text: '安装', link: '/zh/install' },
+  { text: '登录', link: '/zh/login' },
   { text: '集成', link: '/zh/integrations' },
   { text: '参考', link: '/zh/protocol' },
 ]
@@ -25,6 +27,7 @@ const sidebarEn = [
       { text: 'Overview', link: '/overview' },
       { text: 'Quickstart', link: '/quickstart' },
       { text: 'Install', link: '/install' },
+      { text: 'Login', link: '/login' },
     ],
   },
   {
@@ -45,7 +48,7 @@ const sidebarEn = [
   {
     text: 'Operations',
     items: [
-      { text: 'Multi-instance', link: '/multi-instance' },
+      { text: 'Accounts', link: '/accounts' },
       { text: 'Updating', link: '/updating' },
       { text: 'Integrations', link: '/integrations' },
       { text: 'Troubleshooting', link: '/troubleshooting' },
@@ -67,7 +70,7 @@ const sidebarZh = sidebarEn.map((group) => ({
       Lifecycle: '生命周期', Protocol: '协议', NixOS: 'NixOS',
       Linux: 'Linux', Windows: 'Windows', Updating: '更新',
       Integrations: '集成', Troubleshooting: '故障排查',
-      'Multi-instance': '多实例',
+      Login: '登录', Accounts: '多账号',
     } as Record<string, string>)[item.text] ?? item.text,
   })),
 }))

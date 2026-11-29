@@ -50,9 +50,9 @@ in
       type = lib.types.nullOr lib.types.package;
       default = stackPackage "zcode-cli";
       description = ''
-        Vendor CLI wrapper (zcode-cli) used for per-instance login and the
-        terminal TUI. The native bridge itself only needs zcode-server; without
-        this package `multi-instance zcode-cli N login` has nothing to launch.
+        Vendor CLI wrapper (zcode-cli) used for per-root login and the terminal
+        TUI. The native bridge itself only needs zcode-server; without this
+        package `zcode-cli login` has nothing to launch.
       '';
     };
 
