@@ -45,6 +45,7 @@ const sidebarEn = [
   {
     text: 'Operations',
     items: [
+      { text: 'Multi-instance', link: '/multi-instance' },
       { text: 'Updating', link: '/updating' },
       { text: 'Integrations', link: '/integrations' },
       { text: 'Troubleshooting', link: '/troubleshooting' },
@@ -66,6 +67,7 @@ const sidebarZh = sidebarEn.map((group) => ({
       Lifecycle: '生命周期', Protocol: '协议', NixOS: 'NixOS',
       Linux: 'Linux', Windows: 'Windows', Updating: '更新',
       Integrations: '集成', Troubleshooting: '故障排查',
+      'Multi-instance': '多实例',
     } as Record<string, string>)[item.text] ?? item.text,
   })),
 }))
