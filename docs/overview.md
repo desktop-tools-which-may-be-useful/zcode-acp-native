@@ -1,42 +1,44 @@
 # Overview
 
-This repository packages the native ACP bridge for ZCode and everything needed to run it with a local [zcode-server](https://zcode.z.ai/).
+ZCode ACP Stack lets ACP clients drive ZCode agents through a local
+[zcode-server](https://zcode.z.ai/), with or without the desktop app.
 
-The stack has three active layers:
+## Why use it
+
+- Use WebMux, Zed, JetBrains or Martty without changing your workflow.
+- Run it on a server or headless machine; no desktop client is required.
+- Keep several accounts side by side, each with its own root and sessions.
+- Let the server start on demand and stop after the last client leaves.
+- Continue the same conversation in chat and in the terminal.
+
+## How it works
 
 ```text
-WebMux / Zed / JetBrains / Martty
+ACP client (WebMux / Zed / JetBrains / Martty)
         │ ACP (NDJSON JSON-RPC over stdio)
         ▼
 zcode-acp-native
         │ WS /ws + Bearer ingress-token
         ▼
-zcode-server  ──stdio──▶  zcode CLI agent
+zcode-server ──stdio──▶ zcode CLI agent
 ```
 
-The bridge is a protocol translator. It does not spawn the vendor CLI itself and does not need a desktop client. It attaches to a running server, or starts a refcounted on-demand server when the root is not desktop-managed.
+The bridge translates ACP to the server's local WebSocket RPC. The server owns
+credentials, projects and sessions; the bridge owns ACP session state.
 
-## What is in this repo
+## Packages
 
 - `zcode-acp-native` — Rust ACP stdio bridge
 - `zcode-acp-tui` — Martty-based terminal front end
+- `zcode-server` — headless vendor server
 - `zcode-tui` — rebuilt `@zcode/tui` bundle
-- `zcode-server` — headless vendor server derivation
 - `zcode-cli` / `zcode` — upstream assets used for the provider table
-- Nix flake packages, overlay and NixOS module
-- Generic Linux installer and Windows packaging helpers
 
-## Repository layout
+## Get started
 
-The Rust implementation is split into two crates:
+- [Install](./install.md)
+- [Login](./login.md)
+- [Usage](./usage.md)
 
-```text
-crates/zcode-server-client/   vendor RPC (VQL + WebSocket), lifecycle, platform adapters
-crates/zcode-acp-native/      ACP adapter: session state, method dispatch, event translation
-```
-
-The first crate answers "how do we talk to zcode-server"; the second answers
-"how do we expose that as ACP".
-
-Continue with [Install](./install.md), [Login](./login.md) or
-[Usage](./usage.md).
+Technical details live in [Design notes](./design.md), [Lifecycle](./lifecycle.md)
+and [Protocol](./protocol.md).

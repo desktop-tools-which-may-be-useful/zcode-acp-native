@@ -8,7 +8,7 @@ const navEn = [
   { text: 'Login', link: '/login' },
   { text: 'Usage', link: '/usage' },
   { text: 'Integrations', link: '/integrations' },
-  { text: 'Reference', link: '/protocol' },
+  { text: 'Technical', link: '/protocol' },
 ]
 
 const navZh = [
@@ -17,7 +17,7 @@ const navZh = [
   { text: '登录', link: '/zh/login' },
   { text: '使用', link: '/zh/usage' },
   { text: '集成', link: '/zh/integrations' },
-  { text: '参考', link: '/zh/protocol' },
+  { text: '技术', link: '/zh/protocol' },
 ]
 
 const sidebarEn = [
@@ -31,45 +31,43 @@ const sidebarEn = [
     ],
   },
   {
-    text: 'Guides',
+    text: 'User guide',
     items: [
       { text: 'Accounts', link: '/accounts' },
       { text: 'Integrations', link: '/integrations' },
-    ],
-  },
-  {
-    text: 'Reference',
-    items: [
-      { text: 'Lifecycle', link: '/lifecycle' },
-      { text: 'Protocol', link: '/protocol' },
+      { text: 'Updating', link: '/updating' },
       { text: 'Troubleshooting', link: '/troubleshooting' },
     ],
   },
   {
-    text: 'Operations',
+    text: 'Technical',
     items: [
-      { text: 'Updating', link: '/updating' },
+      { text: 'Design', link: '/design' },
+      { text: 'Lifecycle', link: '/lifecycle' },
+      { text: 'Protocol', link: '/protocol' },
     ],
   },
 ]
 
-const sidebarZh = sidebarEn.map((group) => ({
-  ...group,
-  text: group.text === 'Getting started' ? '开始'
-    : group.text === 'Guides' ? '指南'
-    : group.text === 'Reference' ? '参考'
-    : '运维',
-  items: group.items.map((item) => ({
-    ...item,
-    link: item.link === '/' ? '/zh/' : item.link.replace(/^\//, '/zh/'),
-    text: ({
-      Overview: '概览', Install: '安装', Login: '登录', Usage: '使用',
-      Accounts: '多账号', Integrations: '集成',
-      Lifecycle: '生命周期', Protocol: '协议', Troubleshooting: '故障排查',
-      Updating: '更新',
-    } as Record<string, string>)[item.text] ?? item.text,
-  })),
-}))
+const sidebarZh = sidebarEn
+  .map((group) => ({
+    ...group,
+    text: group.text === 'Getting started' ? '开始'
+      : group.text === 'User guide' ? '使用指南'
+      : '技术',
+    items: group.items
+      // design.md is English-only; keep the zh sidebar free of dead links.
+      .filter((item) => item.text !== 'Design')
+      .map((item) => ({
+        ...item,
+        link: item.link === '/' ? '/zh/' : item.link.replace(/^\//, '/zh/'),
+        text: ({
+          Overview: '概览', Install: '安装', Login: '登录', Usage: '使用',
+          Accounts: '多账号', Integrations: '集成', Updating: '更新',
+          Troubleshooting: '故障排查', Lifecycle: '生命周期', Protocol: '协议',
+        } as Record<string, string>)[item.text] ?? item.text,
+      })),
+  }))
 
 export default defineConfig({
   base: '/zcode-acp-native/',
