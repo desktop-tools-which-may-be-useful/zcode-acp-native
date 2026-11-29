@@ -11,6 +11,12 @@ zcode-acp-native --server-root ~/.zcode-acp/2/server
 Each root has its own server directory, credentials, run state and session
 store.
 
+For the interactive terminal UI, point the wrapper at the root:
+
+```bash
+ZCODE_ACP_SERVER_ROOT="$HOME/.zcode-acp/2/server" zcode-acp-tui
+```
+
 ## Create a root
 
 The direct way is one OAuth login per root:
