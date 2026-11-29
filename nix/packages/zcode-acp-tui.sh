@@ -5,8 +5,14 @@
 #   no args      fresh Martty terminal UI
 set -eu
 
-: "${ZCODE_ACP_NATIVE:?}"
-: "${ZCODE_ACP_MARTTY:?}"
+# Nix wraps this script with absolute store paths. A release tarball keeps the
+# same three files side by side, so fall back to siblings when unset.
+self_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+: "${ZCODE_ACP_NATIVE:=$self_dir/zcode-acp-native}"
+: "${ZCODE_ACP_MARTTY:=$self_dir/martty}"
+export ZCODE_ACP_NATIVE ZCODE_ACP_MARTTY
+[ -x "$ZCODE_ACP_NATIVE" ] || { echo "zcode-acp-tui: missing $ZCODE_ACP_NATIVE" >&2; exit 127; }
+[ -x "$ZCODE_ACP_MARTTY" ] || { echo "zcode-acp-tui: missing $ZCODE_ACP_MARTTY" >&2; exit 127; }
 
 # Accept the same global flags as zcode-acp-native. The Martty path cannot see
 # them otherwise, so fold them into the environment. A command-line value wins

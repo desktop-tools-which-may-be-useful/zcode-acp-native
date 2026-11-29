@@ -1,5 +1,5 @@
 param(
-  [string]$Version = '0.1.0',
+  [string]$Version = '0.2.0',
   [string]$InstallDir = "$env:LOCALAPPDATA\Programs\zcode-acp-native",
   [switch]$Uninstall
 )
@@ -22,7 +22,8 @@ if ($Uninstall) {
   exit 0
 }
 
-$asset = 'zcode-acp-native-x86_64-windows.zip'
+$arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'aarch64' } else { 'x86_64' }
+$asset = "zcode-acp-native-$arch-windows.zip"
 $base = 'https://github.com/desktop-tools-which-may-be-useful/zcode-acp-native/releases/download/v' + $Version
 $zip = Join-Path $env:TEMP $asset
 $sums = Join-Path $env:TEMP 'zcode-acp-native-SHA256SUMS'
@@ -37,7 +38,9 @@ if ($actual -ne $expected.ToLowerInvariant()) { throw "sha256 mismatch: expected
 
 New-Item -ItemType Directory -Force $InstallDir | Out-Null
 Expand-Archive -Force -Path $zip -DestinationPath $InstallDir
-Copy-Item -Force (Join-Path $PSScriptRoot 'zcode-acp-tui.ps1') (Join-Path $InstallDir 'zcode-acp-tui.ps1')
+if (Test-Path (Join-Path $InstallDir 'martty.exe')) {
+  Copy-Item -Force (Join-Path $PSScriptRoot 'zcode-acp-tui.ps1') (Join-Path $InstallDir 'zcode-acp-tui.ps1')
+}
 
 $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 if ($userPath -notlike "*$InstallDir*") {

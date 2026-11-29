@@ -15,7 +15,7 @@
 }:
 stdenv.mkDerivation {
   pname = "zcode-acp-tui";
-  version = "0.1.0";
+  version = "0.2.0";
 
   dontUnpack = true;
   dontBuild = true;

@@ -2,7 +2,7 @@
 # Shared helpers for the distro-agnostic Linux installer.
 
 zcode_release_base() {
-  version=${1:-0.1.0}
+  version=${1:-0.2.0}
   printf '%s' "https://github.com/desktop-tools-which-may-be-useful/zcode-acp-native/releases/download/v${version}"
 }
 

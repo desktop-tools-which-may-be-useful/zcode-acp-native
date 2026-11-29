@@ -41,11 +41,24 @@ scoop bucket rm scoop-air
 ./linux/install.sh --prefix /usr/local --uninstall
 ```
 
+## macOS
+
+```bash
+./macos/install.sh --uninstall
+```
+
+自定义 prefix 时传入同一个 prefix。
+
 ## Windows
 
 ```powershell
 ./windows/install.ps1 -Uninstall
 ```
+
+## server
+
+`zcode-server-*` tarball 是一个目录，不是安装包；直接删除解压后的目录即可。
+它 `--server-root` 下的账号数据是独立的，见 [数据](#数据)。
 
 ## 数据
 

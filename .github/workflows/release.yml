@@ -9,25 +9,74 @@ permissions:
   contents: write
 
 jobs:
+  provider:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: vendor
+        run: |
+          version=$(sed -n 's/^  version = "\(.*\)";/\1/p' nix/sources.nix | head -1)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Extract provider table
+        env:
+          VERSION: ${{ steps.vendor.outputs.version }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y p7zip-full
+          appimage="ZCode-${VERSION}-linux-x64.AppImage"
+          url="https://cdn-zcode.z.ai/zcode/electron/releases/${VERSION}/linux-x64/${appimage}"
+          curl -fsSL "$url" -o "$appimage"
+          7z x -y -oappimage "$appimage" "resources/config/provider/zcode-builtin.json" >/dev/null
+          mkdir -p provider
+          cp appimage/resources/config/provider/zcode-builtin.json provider/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: provider-table
+          path: provider/zcode-builtin.json
+          if-no-files-found: error
+
   build:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             asset: zcode-acp-native-x86_64-linux.tar.gz
+            martty: '@openma/martty-linux-x64'
+            windows_tui: false
           - os: ubuntu-latest
             target: aarch64-unknown-linux-gnu
             asset: zcode-acp-native-aarch64-linux.tar.gz
+            martty: '@openma/martty-linux-arm64'
+            windows_tui: false
+          - os: macos-13
+            target: x86_64-apple-darwin
+            asset: zcode-acp-native-x86_64-macos.tar.gz
+            martty: '@openma/martty-darwin-x64'
+            windows_tui: false
+          - os: macos-14
+            target: aarch64-apple-darwin
+            asset: zcode-acp-native-aarch64-macos.tar.gz
+            martty: '@openma/martty-darwin-arm64'
+            windows_tui: false
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             asset: zcode-acp-native-x86_64-windows.zip
+            martty: '@openma/martty-win32-x64'
+            windows_tui: true
           - os: windows-latest
             target: aarch64-pc-windows-msvc
             asset: zcode-acp-native-aarch64-windows.zip
+            martty: ''
+            windows_tui: false
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -38,39 +87,112 @@ jobs:
         env:
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
         run: cargo build --release --target ${{ matrix.target }}
-      - name: Package (Linux)
-        if: runner.os == 'Linux'
+      - name: Package (Unix)
+        if: runner.os != 'Windows'
+        env:
+          MARTTY: ${{ matrix.martty }}
         run: |
+          set -euo pipefail
           mkdir -p dist
-          cp target/${{ matrix.target }}/release/zcode-acp-native dist/
-          tar -czf ${{ matrix.asset }} -C dist zcode-acp-native
-      - name: Package (Windows)
-        if: runner.os == 'Windows'
+          cp "target/${{ matrix.target }}/release/zcode-acp-native" dist/
+          cp nix/packages/zcode-acp-tui.sh dist/zcode-acp-tui
+          chmod +x dist/zcode-acp-tui
+          npm pack "$MARTTY" --pack-destination . >/dev/null
+          tarball=$(ls openma-martty-*.tgz | head -1)
+          tar -xzf "$tarball"
+          cp package/bin/martty dist/martty
+          chmod +x dist/martty
+          tar -czf "${{ matrix.asset }}" -C dist zcode-acp-native zcode-acp-tui martty
+      - name: Package (Windows x64)
+        if: runner.os == 'Windows' && matrix.windows_tui == true
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item target/${{ matrix.target }}/release/zcode-acp-native.exe dist/
+          Copy-Item "target/${{ matrix.target }}/release/zcode-acp-native.exe" dist/
           Copy-Item -Path windows\*.ps1 -Destination dist\
-          npm pack @openma/martty-win32-x64@0.3.3 --pack-destination . | Out-Null
-          tar -xzf openma-martty-win32-x64-0.3.3.tgz
+          npm pack "${{ matrix.martty }}" --pack-destination . | Out-Null
+          $tarball = Get-ChildItem -Filter 'openma-martty-*.tgz' | Select-Object -First 1
+          tar -xzf $tarball.Name
           Copy-Item package/bin/martty.exe dist/
-          Compress-Archive -Path dist/* -DestinationPath ${{ matrix.asset }}
+          Compress-Archive -Path dist/* -DestinationPath "${{ matrix.asset }}"
+      - name: Package (Windows arm64, native only)
+        if: runner.os == 'Windows' && matrix.windows_tui == false
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/zcode-acp-native.exe" dist/
+          Compress-Archive -Path dist/* -DestinationPath "${{ matrix.asset }}"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.asset }}
           path: ${{ matrix.asset }}
+          if-no-files-found: error
+
+  server:
+    needs: provider
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - asset: zcode-server-x86_64-linux.tar.gz
+            vendor: zcode-server-linux-x64.tar.gz
+            dir: zcode-server-x86_64-linux
+          - asset: zcode-server-aarch64-linux.tar.gz
+            vendor: zcode-server-linux-arm64.tar.gz
+            dir: zcode-server-aarch64-linux
+          - asset: zcode-server-x86_64-macos.tar.gz
+            vendor: zcode-server-darwin-x64.tar.gz
+            dir: zcode-server-x86_64-macos
+          - asset: zcode-server-aarch64-macos.tar.gz
+            vendor: zcode-server-darwin-arm64.tar.gz
+            dir: zcode-server-aarch64-macos
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: vendor
+        run: |
+          version=$(sed -n 's/^  version = "\(.*\)";/\1/p' nix/sources.nix | head -1)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          name: provider-table
+          path: provider
+      - name: Package server
+        env:
+          VERSION: ${{ steps.vendor.outputs.version }}
+          VENDOR: ${{ matrix.vendor }}
+          ASSET: ${{ matrix.asset }}
+          DIR: ${{ matrix.dir }}
+        run: |
+          set -euo pipefail
+          url="https://cdn-zcode.z.ai/zcode/electron/releases/${VERSION}/${VENDOR}"
+          curl -fsSL "$url" -o "$VENDOR"
+          mkdir -p "pkg/$DIR"
+          tar -xzf "$VENDOR" -C "pkg/$DIR" --strip-components=1
+          chmod -R u+w "pkg/$DIR"
+          mkdir -p "pkg/$DIR/runtime/provider"
+          cp provider/zcode-builtin.json "pkg/$DIR/runtime/provider/"
+          tar -czf "$ASSET" -C pkg "$DIR"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: ${{ matrix.asset }}
+          if-no-files-found: error
 
   release:
-    needs: build
+    needs: [build, server]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: dist
+          pattern: zcode-*
+          merge-multiple: true
       - name: Generate checksums
         run: |
           cd dist
-          find . -type f -not -name 'SHA256SUMS' -print0 | xargs -0 sha256sum > SHA256SUMS
+          rm -f SHA256SUMS
+          sha256sum * > SHA256SUMS
       - uses: softprops/action-gh-release@v2
         with:
           files: |
