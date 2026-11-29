@@ -26,7 +26,8 @@ type ClientPending = Arc<Mutex<HashMap<i64, oneshot::Sender<Result<Value, Value>
 
 pub enum Inbound {
     Message(Value),
-    CancelTimeout(String),
+    /// (session id, prompt serial) — a stale timer must not touch a newer prompt.
+    CancelTimeout(String, u64),
     Eof,
 }
 
@@ -72,6 +73,8 @@ struct Session {
 }
 
 struct Prompt {
+    /// Monotonic serial so a cancel grace timer can tell which prompt it belongs to.
+    serial: u64,
     acp_id: Value,
     cancelled: bool,
     turn_id: Option<String>,
@@ -85,6 +88,7 @@ pub struct Bridge {
     sessions: HashMap<String, Session>,
     listen_sessions: HashMap<u64, String>,
     prompts: HashMap<String, Prompt>,
+    next_prompt_serial: u64,
     project_by_root: HashMap<String, String>,
     inbound: mpsc::UnboundedSender<Inbound>,
 }
@@ -109,6 +113,7 @@ impl Bridge {
             sessions: HashMap::new(),
             listen_sessions: HashMap::new(),
             prompts: HashMap::new(),
+            next_prompt_serial: 1,
             project_by_root: HashMap::new(),
             inbound,
         }
@@ -584,9 +589,12 @@ impl Bridge {
         if result.get("accepted").and_then(Value::as_bool) == Some(false) {
             return Err(anyhow!("prompt was not accepted"));
         }
+        let serial = self.next_prompt_serial;
+        self.next_prompt_serial += 1;
         self.prompts.insert(
             session_id.clone(),
             Prompt {
+                serial,
                 acp_id: id.clone(),
                 cancelled: false,
                 turn_id: None,
@@ -601,6 +609,7 @@ impl Bridge {
             return;
         };
         prompt.cancelled = true;
+        let serial = prompt.serial;
         let Some(workspace) = self
             .sessions
             .get(session_id)
@@ -617,15 +626,15 @@ impl Bridge {
                 Duration::from_secs(15),
             )
             .await;
-        self.spawn_cancel_timeout(session_id);
+        self.spawn_cancel_timeout(session_id, serial);
     }
 
-    fn spawn_cancel_timeout(&self, session_id: &str) {
+    fn spawn_cancel_timeout(&self, session_id: &str, serial: u64) {
         let inbound = self.inbound.clone();
         let session_id = session_id.to_string();
         tokio::spawn(async move {
             tokio::time::sleep(PROMPT_CANCEL_GRACE).await;
-            let _ = inbound.send(Inbound::CancelTimeout(session_id));
+            let _ = inbound.send(Inbound::CancelTimeout(session_id, serial));
         });
     }
 
@@ -1770,10 +1779,10 @@ pub async fn run_acp(
             inbound = in_rx.recv() => {
                 match inbound {
                     Some(Inbound::Message(message)) => bridge.on_message(message).await,
-                    Some(Inbound::CancelTimeout(session)) => {
-                        // The cancel grace fired; answer if the turn never ended.
-                        // The prompt state is private to Bridge, so delegate.
-                        bridge.on_cancel_timeout(&session).await;
+                    Some(Inbound::CancelTimeout(session, serial)) => {
+                        // The cancel grace fired; answer if *that* turn never ended.
+                        // A newer prompt with the same session must stay untouched.
+                        bridge.on_cancel_timeout(&session, serial).await;
                     }
                     Some(Inbound::Eof) | None => break,
                 }
@@ -1791,12 +1800,54 @@ pub async fn run_acp(
 }
 
 impl Bridge {
-    pub async fn on_cancel_timeout(&mut self, session_id: &str) {
-        let Some(prompt) = self.prompts.remove(session_id) else {
+    pub async fn on_cancel_timeout(&mut self, session_id: &str, serial: u64) {
+        if !cancel_timeout_applies(self.prompts.get(session_id), serial) {
             return;
-        };
-        if prompt.cancelled {
-            self.reply_ok(&prompt.acp_id, json!({ "stopReason": "cancelled" }));
         }
+        let prompt = self.prompts.remove(session_id).unwrap();
+        self.reply_ok(&prompt.acp_id, json!({ "stopReason": "cancelled" }));
+    }
+}
+
+/// A grace timer only answers the prompt that was actually cancelled. A turn
+/// that finished on its own, or a newer prompt that replaced the cancelled one
+/// before the timer fired, must be left alone — otherwise the new prompt never
+/// gets its `session/prompt` response and the client hangs.
+fn cancel_timeout_applies(prompt: Option<&Prompt>, serial: u64) -> bool {
+    prompt
+        .map(|prompt| prompt.serial == serial && prompt.cancelled)
+        .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn prompt(serial: u64, cancelled: bool) -> Prompt {
+        Prompt {
+            serial,
+            acp_id: json!(1),
+            cancelled,
+            turn_id: None,
+        }
+    }
+
+    #[test]
+    fn grace_timer_answers_only_its_own_cancelled_prompt() {
+        assert!(cancel_timeout_applies(Some(&prompt(7, true)), 7));
+    }
+
+    #[test]
+    fn stale_grace_timer_does_not_consume_a_newer_prompt() {
+        // Turn 1 was cancelled (serial 7, grace scheduled), finished via
+        // turn.completed, and WebMux force-interjected a new prompt (serial 8)
+        // before the timer fired. The old timer must not touch serial 8 —
+        // doing so used to strand the new session/prompt without a response.
+        assert!(!cancel_timeout_applies(Some(&prompt(8, false)), 7));
+    }
+
+    #[test]
+    fn grace_timer_ignores_a_finished_prompt() {
+        assert!(!cancel_timeout_applies(None, 7));
     }
 }

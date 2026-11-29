@@ -5,7 +5,7 @@ SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # shellcheck source=./lib.sh
 . "$SCRIPT_DIR/lib.sh"
 
-VERSION=${ZCODE_ACP_VERSION:-0.2.0}
+VERSION=${ZCODE_ACP_VERSION:-0.2.1}
 PREFIX=${HOME}/.local
 UNINSTALL=0
 
