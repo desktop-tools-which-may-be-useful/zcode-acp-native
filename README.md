@@ -30,7 +30,7 @@ Three modes, chosen automatically:
 | `zcode-server` is managed by the desktop (`service/` descriptor or `serviceRegistered`) and healthy | **attach only**, never stop |
 | the same, but not running | refuse to start (unless `--take-over`) |
 | no service descriptor, no server | start an **on-demand shared** server and stop it when the last bridge exits |
-| root inside a multi-instance sandbox | same refcounted lifecycle; the instance-local root has no service descriptor, so it is never treated as desktop-managed |
+| custom root without a service descriptor | same refcounted lifecycle; the root is never treated as desktop-managed |
 
 On-demand sharing is refcounted with `flock` on `run/acp-clients.lock`:
 
@@ -88,11 +88,14 @@ With a desktop-managed server already running, no flags are needed:
 zcode-acp-native
 ```
 
-Multi-instance (the `MULTI_INSTANCE` variable is set by the launcher):
+Separate accounts use separate roots:
 
 ```bash
-multi-instance zcode-acp-native 2
+zcode-acp-native --server-root ~/.zcode-acp/2/server
 ```
+
+Log in once per root with `zcode-acp-native login --provider <id> --server-root <root>`.
+See [docs/accounts.md](docs/accounts.md) for provisioning and copy limits.
 
 ## Nix
 

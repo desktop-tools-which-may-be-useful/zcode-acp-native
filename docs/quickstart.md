@@ -24,7 +24,7 @@ zcode-acp-native
 zcode-acp-native login --provider zai_cn
 ```
 
-Available provider ids are printed by `zcode-acp-native login`. The command opens a browser, polls the OAuth flow, and writes the resulting tokens into the root's `credentials/` directory.
+Available provider ids are printed by `zcode-acp-native login`. The command opens a browser, polls the OAuth flow, and writes the resulting tokens into the root's `credentials/` directory. For a custom root, desktop-managed servers, and re-login triggers, see [Login](./login.md).
 
 ## Hybrid terminal UI
 

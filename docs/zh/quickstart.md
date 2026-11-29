@@ -24,7 +24,7 @@ zcode-acp-native
 zcode-acp-native login --provider zai_cn
 ```
 
-不带 `--provider` 运行会列出可用 provider。命令打开浏览器并完成 OAuth 轮询，然后把 token 写入该 root 的 `credentials/` 目录。
+不带 `--provider` 运行会列出可用 provider。命令打开浏览器并完成 OAuth 轮询，然后把 token 写入该 root 的 `credentials/` 目录。自定义 root、桌面托管 server 和重新登录的触发条件见 [登录](./login.md)。
 
 ## 混合终端 UI
 
