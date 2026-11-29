@@ -36,7 +36,7 @@ ZCODE_ACP_VERSION=<version> ./linux/install.sh
 
 ## Windows 安装器
 
-下载新的 release zip，按 [Windows](./windows.md) 的说明运行安装器。它会校验
+下载新的 release zip，按 [安装](./install.md#windows) 的说明运行安装器。它会校验
 checksum，并替换 `%LOCALAPPDATA%\Programs\zcode-acp-native` 下的 shim。
 
 ## 维护者：源码 pin

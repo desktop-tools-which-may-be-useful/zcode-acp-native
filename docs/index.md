@@ -7,11 +7,11 @@ hero:
   tagline: Attach WebMux, Zed, JetBrains or Martty to a local zcode-server — no desktop client required.
   actions:
     - theme: brand
-      text: Get Started
-      link: /quickstart
-    - theme: alt
-      text: Installation
+      text: Install
       link: /install
+    - theme: alt
+      text: Usage
+      link: /usage
     - theme: alt
       text: Architecture
       link: /overview
@@ -29,10 +29,10 @@ features:
     details: Attaches to a desktop-managed server, or starts one on demand with flock-based refcounting and a detached reaper.
     link: /lifecycle
     linkText: How lifecycle works
-  - title: Per-instance login
-    details: Independent OAuth per instance, with file-backed credential secrets shared with the server.
-    link: /quickstart
-    linkText: Set up login
+  - title: Per-root login
+    details: Independent OAuth per server root, with file-backed credential secrets shared with the server.
+    link: /login
+    linkText: Log in
   - title: Packaged everywhere
     details: Nix flake, overlay and NixOS module, generic Linux installer, Windows assets and a Scoop bucket.
     link: /install

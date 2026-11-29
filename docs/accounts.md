@@ -9,29 +9,14 @@ zcode-acp-native --server-root ~/.zcode-acp/2/server
 ```
 
 Each root has its own server directory, credentials, run state and session
-store.
+store. See [Usage](./usage.md) for the terminal UI.
 
-For the interactive terminal UI, point the wrapper at the root:
+## Provision a root
 
-```bash
-ZCODE_ACP_SERVER_ROOT="$HOME/.zcode-acp/2/server" zcode-acp-tui
-```
+Log in directly, one OAuth flow per root. See [Login](./login.md).
 
-## Create a root
-
-The direct way is one OAuth login per root:
-
-```bash
-zcode-acp-native login --provider bigmodel \
-  --server-root ~/.zcode-acp/2/server
-```
-
-See [Login](./login.md) for providers and the desktop-managed case.
-
-## Duplicate an existing root
-
-`scripts/zcode-acp-instance.sh` copies a file-backed credential pair from a
-server root that has already logged in:
+To avoid a second OAuth flow, copy a file-backed credential pair from a root
+that is already logged in:
 
 ```bash
 scripts/zcode-acp-instance.sh \
@@ -69,22 +54,6 @@ in each root directly:
 ```bash
 zcode-acp-native login --provider bigmodel --server-root ~/.zcode-acp/1/server
 zcode-acp-native login --provider zai     --server-root ~/.zcode-acp/2/server
-```
-
-## Verify
-
-```bash
-python3 scripts/acp-smoke.py ~/.zcode-acp/2
-```
-
-A healthy run looks like:
-
-```text
-initialize: ok ...
-session/new: ok sessionId= sess_...
-session/new: config options = ['mode', 'model', 'thought', 'plan']
-session/new: model current = account:bigmodel-start-plan\GLM-5.3-Flash
-session/prompt: ok {"stopReason": "end_turn"}
 ```
 
 ## Path consistency

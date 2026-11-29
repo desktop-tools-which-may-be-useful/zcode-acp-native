@@ -8,28 +8,14 @@ zcode-acp-native --server-root ~/.zcode-acp/1/server
 zcode-acp-native --server-root ~/.zcode-acp/2/server
 ```
 
-每个 root 有独立的 server 目录、凭据、run 状态和 session 库。
-
-交互式终端 UI 用同一个 root：
-
-```bash
-ZCODE_ACP_SERVER_ROOT="$HOME/.zcode-acp/2/server" zcode-acp-tui
-```
+每个 root 有独立的 server 目录、凭据、run 状态和 session 库。终端 UI 的用法见
+[使用](./usage.md)。
 
 ## 创建 root
 
-最直接的方式是给每个 root 做一次 OAuth 登录：
+直接给每个 root 做一次 OAuth 登录，见 [登录](./login.md)。
 
-```bash
-zcode-acp-native login --provider bigmodel \
-  --server-root ~/.zcode-acp/2/server
-```
-
-provider id 和桌面托管的情况见 [登录](./login.md)。
-
-## 复制已有 root
-
-`scripts/zcode-acp-instance.sh` 从已经登录的 server root 复制 file-backed 凭据对：
+如果不想再走一次 OAuth，可以从已经登录的 root 复制 file-backed 凭据对：
 
 ```bash
 scripts/zcode-acp-instance.sh \
@@ -65,22 +51,6 @@ scripts/zcode-acp-instance.sh \
 ```bash
 zcode-acp-native login --provider bigmodel --server-root ~/.zcode-acp/1/server
 zcode-acp-native login --provider zai     --server-root ~/.zcode-acp/2/server
-```
-
-## 验证
-
-```bash
-python3 scripts/acp-smoke.py ~/.zcode-acp/2
-```
-
-正常输出类似：
-
-```text
-initialize: ok ...
-session/new: ok sessionId= sess_...
-session/new: config options = ['mode', 'model', 'thought', 'plan']
-session/new: model current = account:bigmodel-start-plan\GLM-5.3-Flash
-session/prompt: ok {"stopReason": "end_turn"}
 ```
 
 ## 路径一致性

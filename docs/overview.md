@@ -38,4 +38,5 @@ crates/zcode-acp-native/      ACP adapter: session state, method dispatch, event
 The first crate answers "how do we talk to zcode-server"; the second answers
 "how do we expose that as ACP".
 
-Continue with [Quickstart](./quickstart.md) or [Install](./install.md).
+Continue with [Install](./install.md), [Login](./login.md) or
+[Usage](./usage.md).

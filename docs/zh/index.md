@@ -7,11 +7,11 @@ hero:
   tagline: 让 WebMux、Zed、JetBrains 或 Martty 接入本地 zcode-server —— 无需桌面客户端。
   actions:
     - theme: brand
-      text: 快速开始
-      link: /zh/quickstart
-    - theme: alt
       text: 安装
       link: /zh/install
+    - theme: alt
+      text: 使用
+      link: /zh/usage
     - theme: alt
       text: 架构总览
       link: /zh/overview
@@ -29,10 +29,10 @@ features:
     details: 可 attach 到桌面客户端管理的 server，也可按需启动，使用 flock 引用计数与独立的回收进程。
     link: /zh/lifecycle
     linkText: 生命周期说明
-  - title: 实例独立登录
-    details: 每个实例独立 OAuth 登录，使用文件形式的 credential secret 与 server 共享。
-    link: /zh/quickstart
-    linkText: 配置登录
+  - title: 每个 root 独立登录
+    details: 每个 server root 独立 OAuth 登录，使用文件形式的 credential secret 与 server 共享。
+    link: /zh/login
+    linkText: 登录
   - title: 全平台打包
     details: Nix flake、overlay 与 NixOS 模块，通用 Linux 安装脚本，Windows 资源与 Scoop bucket。
     link: /zh/install

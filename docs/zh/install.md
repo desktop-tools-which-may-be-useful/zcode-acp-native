@@ -15,21 +15,102 @@ nixpkgs.overlays = [ inputs.zcode-acp-native.overlays.default ];
 environment.systemPackages = with pkgs; [ zcode-acp-native zcode-acp-tui zcode-server ];
 ```
 
+或直接引用：
+
+```nix
+inputs.zcode-acp-native.packages.${system}.zcode-acp-native
+```
+
 支持的 Nix 系统：
 
 - `x86_64-linux`、`aarch64-linux`：完整栈
 - `x86_64-darwin`、`aarch64-darwin`：`zcode-acp-native`、`zcode-server`、`zcode-tui`
 
-`zcode` / `zcode-cli` 仅支持 Linux，因为它们从桌面 AppImage 中提取。`zcode-server` 是 unfree 包，需要显式允许。
+`zcode` / `zcode-cli` 仅支持 Linux，因为它们从桌面 AppImage 中提取。
+`zcode-server` 是 unfree 包，需要在 `nixpkgs.config` 中显式允许。
+
+## NixOS 模块
+
+导入 `inputs.zcode-acp-native.nixosModules.default` 并启用：
+
+```nix
+modules.zcode-acp-native = {
+  enable = true;
+  # package 默认值来自 overlay 或 flake input
+};
+```
+
+| 选项 | 类型 | 说明 |
+|---|---|---|
+| `enable` | bool | 安装整套栈 |
+| `package` | package | bridge 包 |
+| `tuiPackage` | null \| package | Martty 前端 |
+| `cliPackage` | null \| package | vendor `zcode-cli` |
+| `serverPackage` | null \| package | `zcode-server` |
+| `serverRoot` | null \| string | 数据根；默认 `$HOME/.zcode/server` |
+| `takeOver` | bool | 允许在桌面托管的 root 上启动 |
+
+模块只安装二进制，不创建 systemd unit；按需生命周期由 bridge 管理。
 
 ## 通用 Linux
+
+下载 release tarball 并运行安装脚本：
 
 ```bash
 ZCODE_ACP_VERSION=0.1.0 ./linux/install.sh
 ```
 
-默认安装到 `$HOME/.local/bin`。
+需要时指定 prefix：
+
+```bash
+ZCODE_ACP_VERSION=0.1.0 ./linux/install.sh --prefix /usr/local
+```
+
+默认安装到 `$HOME/.local/bin`。`linux/lib.sh` 把 `uname -m` 映射到 release
+资源名，安装脚本在解压前会校验 `SHA256SUMS`。
+
+### 常驻 server（可选）
+
+```bash
+mkdir -p ~/.config/systemd/user
+cp linux/systemd/zcode-server@.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now zcode-server@server
+```
+
+只有确实需要常驻 server root 时才启用。bridge 默认按需启动。
 
 ## Windows
 
-见 [Windows](./windows.md)。安装脚本会下载 release zip、校验 SHA256，并安装命令 shim。
+厂商提供 Windows 桌面端，但没有独立的 `zcode-server` 归档。Windows 使用原生
+`zcode-acp-native` / `zcode-acp-tui`，本地 server 来自 WSL2 或桌面端自带的
+runtime。
+
+### Scoop
+
+```powershell
+scoop bucket add scoop-air https://github.com/desktop-tools-which-may-be-useful/scoop-air
+scoop install zcode-acp-native
+```
+
+### PowerShell 安装器
+
+```powershell
+./windows/install.ps1 -Version 0.1.0
+```
+
+安装器会校验 release checksum，并把 shim 加入用户 PATH。
+
+### 终端前端
+
+`zcode-acp-tui.ps1` 对应 POSIX wrapper，支持 `login`、`--acp`、`--resume <id>`
+以及通过 Martty Windows 二进制启动 TUI。
+
+### 本地 server
+
+`windows/wsl-server.ps1` 在 WSL2 中启动 `zcode-server`，Windows 端 bridge 通过
+localhost attach。`windows/register-server-task.ps1` 把该 helper 注册为当前用户的
+登录任务。
+
+如果桌面端自带的 server 支持 `serve --supervisor --server-root`，也可以把
+`ZCODE_SERVER_BIN` 指向它。

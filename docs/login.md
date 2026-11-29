@@ -42,32 +42,11 @@ zcode-acp-native login --provider bigmodel \
 The command is interactive by design: it needs a browser and a live server. Run
 it once per root, not from an unattended unit.
 
-## Open the terminal UI
+## Copying instead of logging in
 
-`zcode-acp-native` itself is the stdio bridge. Running it directly in a terminal
-waits for ACP input and looks stuck. Use the wrapper for the interactive Martty
-UI:
-
-```bash
-ZCODE_ACP_SERVER_ROOT="$HOME/.zcode-acp/2/server" zcode-acp-tui
-```
-
-Without `ZCODE_ACP_SERVER_ROOT`, the TUI uses the default `~/.zcode/server`.
-
-## Duplicate an existing root
-
-If another root is already logged in, copy its file-backed credential pair
-instead of running OAuth again:
-
-```bash
-scripts/zcode-acp-instance.sh \
-  --from ~/.zcode/server \
-  --to   ~/.zcode-acp/2 \
-  --provider bigmodel
-```
-
-This is a snapshot copy, not a new login. See [Multiple accounts](./accounts.md)
-for its limits.
+If another root is already logged in, you can copy its file-backed credential
+pair instead of running OAuth again. This is a snapshot copy, not a new login.
+See [Multiple accounts](./accounts.md) for the command and its limits.
 
 ## Credentials on disk
 
