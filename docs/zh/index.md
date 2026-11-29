@@ -1,30 +1,42 @@
-# ZCode ACP Stack
+---
+layout: home
 
-本仓库打包 ZCode 的原生 ACP bridge，以及运行它所需的本地 `zcode-server`。
+hero:
+  name: ZCode ACP Stack
+  text: 一个 bridge，连接所有 ACP 客户端
+  tagline: 让 WebMux、Zed、JetBrains 或 Martty 接入本地 zcode-server —— 无需桌面客户端。
+  actions:
+    - theme: brand
+      text: 快速开始
+      link: /zh/quickstart
+    - theme: alt
+      text: 安装
+      link: /zh/install
+    - theme: alt
+      text: 架构总览
+      link: /zh/overview
 
-```text
-WebMux / Zed / JetBrains / Martty
-        │ ACP（stdio NDJSON JSON-RPC）
-        ▼
-zcode-acp-native
-        │ WS /ws + Bearer ingress-token
-        ▼
-zcode-server  ──stdio──▶  zcode CLI agent
-```
-
-bridge 只做协议转换：它不启动 vendor CLI，也不依赖桌面客户端。它会 attach 到已运行的 server，或在非桌面管理的 root 上启动一个带引用计数的 server。
-
-仓库包含 `zcode-acp-native`、`zcode-acp-tui`、`zcode-tui`、`zcode-server`、`zcode-cli`、`zcode`、Nix flake/module、通用 Linux 安装脚本和 Windows 打包脚本。
-
-## 仓库结构
-
-Rust 实现拆成两个 crate：
-
-```text
-crates/zcode-server-client/   vendor RPC（VQL + WebSocket）、生命周期、平台适配
-crates/zcode-acp-native/      ACP adapter：session 状态、方法分发、事件翻译
-```
-
-前者负责“如何和 zcode-server 通信”，后者负责“如何把它暴露成 ACP”。
-
-继续阅读：[快速开始](./quickstart.md) 或 [安装](./install.md)。
+features:
+  - title: 标准 ACP
+    details: 基于 stdio 的 NDJSON JSON-RPC，兼容 WebMux、Zed、JetBrains、Martty 等 ACP 客户端。
+    link: /zh/protocol
+    linkText: 协议参考
+  - title: 清晰的两层结构
+    details: zcode-server-client 负责厂商 VQL 与 WebSocket 通信；zcode-acp-native 负责 session 状态、方法分发与事件翻译。
+    link: /zh/overview
+    linkText: 查看结构
+  - title: 引用计数的生命周期
+    details: 可 attach 到桌面客户端管理的 server，也可按需启动，使用 flock 引用计数与独立的回收进程。
+    link: /zh/lifecycle
+    linkText: 生命周期说明
+  - title: 实例独立登录
+    details: 每个实例独立 OAuth 登录，使用文件形式的 credential secret 与 server 共享。
+    link: /zh/quickstart
+    linkText: 配置登录
+  - title: 全平台打包
+    details: Nix flake、overlay 与 NixOS 模块，通用 Linux 安装脚本，Windows 资源与 Scoop bucket。
+    link: /zh/install
+    linkText: 选择安装方式
+  - title: 中英双语文档
+    details: 中英文文档发布到 GitHub Pages，可在导航栏切换语言。
+---

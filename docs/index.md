@@ -1,41 +1,42 @@
-# ZCode ACP Stack
+---
+layout: home
 
-This repository packages the native ACP bridge for ZCode and everything needed to run it with a local [zcode-server](https://zcode.z.ai/).
+hero:
+  name: ZCode ACP Stack
+  text: One bridge for every ACP client
+  tagline: Attach WebMux, Zed, JetBrains or Martty to a local zcode-server — no desktop client required.
+  actions:
+    - theme: brand
+      text: Get Started
+      link: /quickstart
+    - theme: alt
+      text: Installation
+      link: /install
+    - theme: alt
+      text: Architecture
+      link: /overview
 
-The stack has three active layers:
-
-```text
-WebMux / Zed / JetBrains / Martty
-        │ ACP (NDJSON JSON-RPC over stdio)
-        ▼
-zcode-acp-native
-        │ WS /ws + Bearer ingress-token
-        ▼
-zcode-server  ──stdio──▶  zcode CLI agent
-```
-
-The bridge is a protocol translator. It does not spawn the vendor CLI itself and does not need a desktop client. It attaches to a running server, or starts a refcounted on-demand server when the root is not desktop-managed.
-
-## What is in this repo
-
-- `zcode-acp-native` — Rust ACP stdio bridge
-- `zcode-acp-tui` — Martty-based terminal front end
-- `zcode-tui` — rebuilt `@zcode/tui` bundle
-- `zcode-server` — headless vendor server derivation
-- `zcode-cli` / `zcode` — upstream assets used for the provider table
-- Nix flake packages, overlay and NixOS module
-- Generic Linux installer and Windows packaging helpers
-
-## Repository layout
-
-The Rust implementation is split into two crates:
-
-```text
-crates/zcode-server-client/   vendor RPC (VQL + WebSocket), lifecycle, platform adapters
-crates/zcode-acp-native/      ACP adapter: session state, method dispatch, event translation
-```
-
-The first crate answers “how do we talk to zcode-server”; the second answers
-“how do we expose that as ACP”.
-
-Continue with [Quickstart](./quickstart.md) or [Install](./install.md).
+features:
+  - title: Standard ACP
+    details: Speaks NDJSON JSON-RPC over stdio. Works with any ACP client, including WebMux, Zed, JetBrains and Martty.
+    link: /protocol
+    linkText: Protocol reference
+  - title: Two clean layers
+    details: zcode-server-client owns vendor VQL and WebSocket calls; zcode-acp-native owns session state, method dispatch and event translation.
+    link: /overview
+    linkText: See the layout
+  - title: Refcounted lifecycle
+    details: Attaches to a desktop-managed server, or starts one on demand with flock-based refcounting and a detached reaper.
+    link: /lifecycle
+    linkText: How lifecycle works
+  - title: Per-instance login
+    details: Independent OAuth per instance, with file-backed credential secrets shared with the server.
+    link: /quickstart
+    linkText: Set up login
+  - title: Packaged everywhere
+    details: Nix flake, overlay and NixOS module, generic Linux installer, Windows assets and a Scoop bucket.
+    link: /install
+    linkText: Pick an install path
+  - title: Bilingual docs
+    details: English and Chinese, published to GitHub Pages. Switch languages from the navbar.
+---

@@ -3,6 +3,7 @@ import { defineConfig } from 'vitepress'
 const github = 'https://github.com/desktop-tools-which-may-be-useful/zcode-acp-native'
 
 const navEn = [
+  { text: 'Overview', link: '/overview' },
   { text: 'Guide', link: '/quickstart' },
   { text: 'Install', link: '/install' },
   { text: 'Integrations', link: '/integrations' },
@@ -10,6 +11,7 @@ const navEn = [
 ]
 
 const navZh = [
+  { text: '概览', link: '/zh/overview' },
   { text: '指南', link: '/zh/quickstart' },
   { text: '安装', link: '/zh/install' },
   { text: '集成', link: '/zh/integrations' },
@@ -20,7 +22,7 @@ const sidebarEn = [
   {
     text: 'Getting started',
     items: [
-      { text: 'Overview', link: '/' },
+      { text: 'Overview', link: '/overview' },
       { text: 'Quickstart', link: '/quickstart' },
       { text: 'Install', link: '/install' },
     ],
