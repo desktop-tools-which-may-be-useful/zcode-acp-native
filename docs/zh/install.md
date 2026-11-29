@@ -59,13 +59,13 @@ modules.zcode-acp-native = {
 在本仓库 checkout 中运行安装脚本：
 
 ```bash
-ZCODE_ACP_VERSION=0.2.1 ./linux/install.sh
+ZCODE_ACP_VERSION=0.2.2 ./linux/install.sh
 ```
 
 需要时指定 prefix：
 
 ```bash
-ZCODE_ACP_VERSION=0.2.1 ./linux/install.sh --prefix /usr/local
+ZCODE_ACP_VERSION=0.2.2 ./linux/install.sh --prefix /usr/local
 ```
 
 默认安装到 `$HOME/.local/bin`。`linux/lib.sh` 把 `uname -m` 映射到 release
@@ -91,13 +91,13 @@ systemctl --user enable --now zcode-server@server
 在本仓库 checkout 中，Apple Silicon 和 Intel 使用同一个安装脚本：
 
 ```bash
-ZCODE_ACP_VERSION=0.2.1 ./macos/install.sh
+ZCODE_ACP_VERSION=0.2.2 ./macos/install.sh
 ```
 
 自定义 prefix：
 
 ```bash
-ZCODE_ACP_VERSION=0.2.1 ./macos/install.sh --prefix /usr/local
+ZCODE_ACP_VERSION=0.2.2 ./macos/install.sh --prefix /usr/local
 ```
 
 tarball 包含 `zcode-acp-native`、`zcode-acp-tui` 和 `martty`，默认安装到
@@ -109,7 +109,7 @@ tarball 包含 `zcode-acp-native`、`zcode-acp-tui` 和 `martty`，默认安装�
 每个 release 都会发布带好 provider 表的 vendor server：
 
 ```bash
-ZCODE_ACP_VERSION=0.2.1
+ZCODE_ACP_VERSION=0.2.2
 curl -LO "https://github.com/desktop-tools-which-may-be-useful/zcode-acp-native/releases/download/v${ZCODE_ACP_VERSION}/zcode-server-x86_64-linux.tar.gz"
 tar -xzf zcode-server-x86_64-linux.tar.gz
 export ZCODE_SERVER_BIN="$PWD/zcode-server-x86_64-linux/bin/zcode"
@@ -141,7 +141,7 @@ scoop install zcode-acp-native
 在仓库 checkout 中：
 
 ```powershell
-./windows/install.ps1 -Version 0.2.1
+./windows/install.ps1 -Version 0.2.2
 ```
 
 安装器会校验 release checksum，并把 shim 加入用户 PATH。
