@@ -9,7 +9,7 @@ The bridge and the server have distinct lifetimes. The server owns credentials, 
 | Desktop-managed server is healthy | attach only, never stop it |
 | Desktop-managed server is down | refuse unless `--take-over` |
 | No service descriptor and no server | start an on-demand server |
-| Instance-local root | same refcounted lifecycle; no service descriptor is present |
+| Custom root without a service descriptor | same refcounted lifecycle |
 
 ## Refcounting
 

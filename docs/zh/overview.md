@@ -35,4 +35,4 @@ crates/zcode-acp-native/      ACP adapter：session 状态、方法分发、事�
 
 前者负责"如何和 zcode-server 通信"，后者负责"如何把它暴露成 ACP"。
 
-继续阅读：[快速开始](./quickstart.md) 或 [安装](./install.md)。
+继续阅读：[安装](./install.md)、[登录](./login.md) 或 [使用](./usage.md)。

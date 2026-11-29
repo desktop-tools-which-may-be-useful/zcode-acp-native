@@ -21,12 +21,38 @@ or pin them directly:
 inputs.zcode-acp-native.packages.${system}.zcode-acp-native
 ```
 
-Supported Nix systems:
+Supported systems:
 
 - `x86_64-linux`, `aarch64-linux`: full stack
 - `x86_64-darwin`, `aarch64-darwin`: `zcode-acp-native`, `zcode-server`, `zcode-tui`
 
-`zcode` / `zcode-cli` are Linux-only because they are extracted from the desktop AppImage. `zcode-server` has an unfree license; allow it explicitly in `nixpkgs.config`.
+`zcode` / `zcode-cli` are Linux-only because they are extracted from the desktop
+AppImage. `zcode-server` has an unfree license; allow it explicitly in
+`nixpkgs.config`.
+
+## NixOS module
+
+Import `inputs.zcode-acp-native.nixosModules.default` and enable:
+
+```nix
+modules.zcode-acp-native = {
+  enable = true;
+  # package defaults come from the overlay or the flake input
+};
+```
+
+| Option | Type | Description |
+|---|---|---|
+| `enable` | bool | install the stack |
+| `package` | package | bridge package |
+| `tuiPackage` | null \| package | Martty front end |
+| `cliPackage` | null \| package | vendor `zcode-cli` |
+| `serverPackage` | null \| package | `zcode-server` |
+| `serverRoot` | null \| string | data root; default `$HOME/.zcode/server` |
+| `takeOver` | bool | allow starting in a desktop-owned root |
+
+The module installs binaries only. It creates no systemd unit; the bridge owns
+the on-demand lifecycle.
 
 ## Generic Linux
 
@@ -36,8 +62,59 @@ Download a release tarball and run the installer:
 ZCODE_ACP_VERSION=0.1.0 ./linux/install.sh
 ```
 
-By default binaries are installed under `$HOME/.local/bin`.
+Choose a prefix if needed:
+
+```bash
+ZCODE_ACP_VERSION=0.1.0 ./linux/install.sh --prefix /usr/local
+```
+
+By default binaries go under `$HOME/.local/bin`. `linux/lib.sh` maps `uname -m`
+to the release asset name, and the installer verifies `SHA256SUMS` before
+extracting.
+
+### Persistent server (optional)
+
+```bash
+mkdir -p ~/.config/systemd/user
+cp linux/systemd/zcode-server@.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now zcode-server@server
+```
+
+Only do this if you want a persistent server root. The bridge normally starts
+one on demand.
 
 ## Windows
 
-See [Windows](./windows.md). The Windows installer downloads the release zip, verifies the checksum and installs shims into `%LOCALAPPDATA%\Programs\zcode-acp-native`.
+The vendor publishes a Windows desktop app but no standalone `zcode-server`
+archive. Windows uses native `zcode-acp-native` / `zcode-acp-tui` plus a local
+server from WSL2 or the desktop app's bundled runtime.
+
+### Scoop
+
+```powershell
+scoop bucket add scoop-air https://github.com/desktop-tools-which-may-be-useful/scoop-air
+scoop install zcode-acp-native
+```
+
+### PowerShell installer
+
+```powershell
+./windows/install.ps1 -Version 0.1.0
+```
+
+The installer verifies the release checksum and adds shims to the user PATH.
+
+### Terminal front end
+
+`zcode-acp-tui.ps1` mirrors the POSIX wrapper. It supports `login`, `--acp`,
+`--resume <id>` and a fresh TUI launch through Martty's Windows binary.
+
+### Local server
+
+`windows/wsl-server.ps1` starts `zcode-server` inside WSL2 and the Windows
+bridge attaches over localhost. `windows/register-server-task.ps1` registers that
+helper as a per-user logon task.
+
+If the desktop app's bundled server exposes `serve --supervisor --server-root`,
+point `ZCODE_SERVER_BIN` at it instead.

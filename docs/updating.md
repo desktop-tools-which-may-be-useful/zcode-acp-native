@@ -38,8 +38,8 @@ The installer fetches the matching release tarball and replaces the binaries in
 ## Windows installer
 
 Download the new release zip and run the installer described in
-[Windows](./windows.md). It verifies the checksum and replaces the shims in
-`%LOCALAPPDATA%\Programs\zcode-acp-native`.
+[Install](./install.md#windows). It verifies the checksum and replaces the shims
+in `%LOCALAPPDATA%\Programs\zcode-acp-native`.
 
 ## Maintainer: source pins
 

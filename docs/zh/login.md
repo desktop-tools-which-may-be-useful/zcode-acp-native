@@ -41,30 +41,10 @@ zcode-acp-native login --provider bigmodel \
 这个命令本身就是交互式的：需要浏览器和运行中的 server。每个 root 手动跑一次，
 不要放进无人值守的 unit。
 
-## 打开终端 UI
+## 复制而不是登录
 
-`zcode-acp-native` 本身是 stdio bridge。直接在终端运行会等 ACP 输入，看起来像卡住。
-交互式 Martty 界面要用 wrapper：
-
-```bash
-ZCODE_ACP_SERVER_ROOT="$HOME/.zcode-acp/2/server" zcode-acp-tui
-```
-
-不设置 `ZCODE_ACP_SERVER_ROOT` 时，TUI 使用默认的 `~/.zcode/server`。
-
-## 复制已有 root
-
-如果另一个 root 已经登录，可以直接复制它的 file-backed 凭据对，不必再走一次
-OAuth：
-
-```bash
-scripts/zcode-acp-instance.sh \
-  --from ~/.zcode/server \
-  --to   ~/.zcode-acp/2 \
-  --provider bigmodel
-```
-
-这是快照复制，不是新的登录。局限见 [多账号](./accounts.md)。
+如果另一个 root 已经登录，可以复制它的 file-backed 凭据对，不必再走一次 OAuth。
+这是快照复制，不是新的登录。命令和局限见 [多账号](./accounts.md)。
 
 ## 凭据文件
 
