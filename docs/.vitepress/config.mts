@@ -37,6 +37,7 @@ const sidebarEn = [
       { text: 'Accounts', link: '/accounts' },
       { text: 'Integrations', link: '/integrations' },
       { text: 'Updating', link: '/updating' },
+      { text: 'Uninstall', link: '/uninstall' },
       { text: 'Troubleshooting', link: '/troubleshooting' },
     ],
   },
@@ -65,7 +66,8 @@ const sidebarZh = sidebarEn
         text: ({
           Overview: '概览', Install: '安装', Login: '登录', Usage: '使用',
           Accounts: '多账号', Integrations: '集成', Updating: '更新',
-          Troubleshooting: '故障排查', Lifecycle: '生命周期', Protocol: '协议',
+          Uninstall: '卸载', Troubleshooting: '故障排查',
+          Lifecycle: '生命周期', Protocol: '协议',
         } as Record<string, string>)[item.text] ?? item.text,
       })),
   }))

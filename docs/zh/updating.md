@@ -41,7 +41,7 @@ checksum，并替换 `%LOCALAPPDATA%\Programs\zcode-acp-native` 下的 shim。
 
 ## 卸载
 
-见 [安装 → 卸载](./install.md#卸载)。
+见 [卸载](./uninstall.md)。
 
 ## 维护者：源码 pin
 
