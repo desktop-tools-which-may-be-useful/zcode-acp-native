@@ -10,6 +10,12 @@ zcode-acp-native --server-root ~/.zcode-acp/2/server
 
 每个 root 有独立的 server 目录、凭据、run 状态和 session 库。
 
+交互式终端 UI 用同一个 root：
+
+```bash
+ZCODE_ACP_SERVER_ROOT="$HOME/.zcode-acp/2/server" zcode-acp-tui
+```
+
 ## 创建 root
 
 最直接的方式是给每个 root 做一次 OAuth 登录：
