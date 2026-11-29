@@ -43,7 +43,7 @@ in `%LOCALAPPDATA%\Programs\zcode-acp-native`.
 
 ## Uninstall
 
-See [Install → Uninstall](./install.md#uninstall).
+See [Uninstall](./uninstall.md).
 
 ## Maintainer: source pins
 
