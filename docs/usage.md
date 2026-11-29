@@ -37,14 +37,18 @@ zcode-acp-tui
 Custom root:
 
 ```bash
-ZCODE_ACP_SERVER_ROOT="$HOME/.zcode-acp/1/server" zcode-acp-tui
+zcode-acp-tui --server-root ~/.zcode-acp/1/server
 ```
+
+The wrapper accepts the same `--server-root` and `--zcode-server` flags as
+`zcode-acp-native`. The equivalent environment variables
+(`ZCODE_ACP_SERVER_ROOT`, `ZCODE_SERVER_BIN`) also work; a command-line value
+takes precedence.
 
 Resume a session:
 
 ```bash
-ZCODE_ACP_SERVER_ROOT="$HOME/.zcode-acp/1/server" \
-  zcode-acp-tui --resume <session-id>
+zcode-acp-tui --server-root ~/.zcode-acp/1/server --resume <session-id>
 ```
 
 The agent form for an ACP client:

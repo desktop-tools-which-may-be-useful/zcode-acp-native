@@ -8,6 +8,37 @@ set -eu
 : "${ZCODE_ACP_NATIVE:?}"
 : "${ZCODE_ACP_MARTTY:?}"
 
+# Accept the same global flags as zcode-acp-native. The Martty path cannot see
+# them otherwise, so fold them into the environment. A command-line value wins
+# over the environment.
+server_root=${ZCODE_ACP_SERVER_ROOT:-}
+zcode_server=${ZCODE_SERVER_BIN:-}
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--server-root)
+		[ $# -ge 2 ] || { echo "zcode-acp-tui: --server-root needs a value" >&2; exit 2; }
+		server_root=$2
+		shift 2
+		;;
+	--server-root=*)
+		server_root=${1#*=}
+		shift
+		;;
+	--zcode-server)
+		[ $# -ge 2 ] || { echo "zcode-acp-tui: --zcode-server needs a value" >&2; exit 2; }
+		zcode_server=$2
+		shift 2
+		;;
+	--zcode-server=*)
+		zcode_server=${1#*=}
+		shift
+		;;
+	*) break ;;
+	esac
+done
+if [ -n "$server_root" ]; then export ZCODE_ACP_SERVER_ROOT="$server_root"; fi
+if [ -n "$zcode_server" ]; then export ZCODE_SERVER_BIN="$zcode_server"; fi
+
 session_root="${HOME:?}/.zcode/martty/sessions"
 
 run_native() {

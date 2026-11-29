@@ -36,14 +36,17 @@ zcode-acp-tui
 自定义 root：
 
 ```bash
-ZCODE_ACP_SERVER_ROOT="$HOME/.zcode-acp/1/server" zcode-acp-tui
+zcode-acp-tui --server-root ~/.zcode-acp/1/server
 ```
+
+wrapper 接受和 `zcode-acp-native` 相同的 `--server-root`、`--zcode-server`
+参数。对应的环境变量（`ZCODE_ACP_SERVER_ROOT`、`ZCODE_SERVER_BIN`）也有效；
+同时存在时命令行优先。
 
 恢复会话：
 
 ```bash
-ZCODE_ACP_SERVER_ROOT="$HOME/.zcode-acp/1/server" \
-  zcode-acp-tui --resume <session-id>
+zcode-acp-tui --server-root ~/.zcode-acp/1/server --resume <session-id>
 ```
 
 给 ACP 客户端用的 agent 形式：

@@ -41,6 +41,10 @@ Download the new release zip and run the installer described in
 [Install](./install.md#windows). It verifies the checksum and replaces the shims
 in `%LOCALAPPDATA%\Programs\zcode-acp-native`.
 
+## Uninstall
+
+See [Install → Uninstall](./install.md#uninstall).
+
 ## Maintainer: source pins
 
 `nix/sources.nix` is the single source of truth for the ZCode desktop AppImage

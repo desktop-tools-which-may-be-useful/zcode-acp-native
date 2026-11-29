@@ -69,6 +69,9 @@ ZCODE_ACP_VERSION=0.1.0 ./linux/install.sh --prefix /usr/local
 默认安装到 `$HOME/.local/bin`。`linux/lib.sh` 把 `uname -m` 映射到 release
 资源名，安装脚本在解压前会校验 `SHA256SUMS`。
 
+release tarball 里只有 `zcode-acp-native`；`zcode-acp-tui` 和 `zcode-server`
+请用 Nix 或源码构建。
+
 ### 常驻 server（可选）
 
 ```bash
@@ -104,7 +107,8 @@ scoop install zcode-acp-native
 ### 终端前端
 
 `zcode-acp-tui.ps1` 对应 POSIX wrapper，支持 `login`、`--acp`、`--resume <id>`
-以及通过 Martty Windows 二进制启动 TUI。
+以及通过 Martty Windows 二进制启动 TUI。和 POSIX wrapper 一样，它接受
+`--server-root` 和 `--zcode-server`（放在子命令前），命令行优先于环境变量。
 
 ### 本地 server
 
@@ -114,3 +118,55 @@ localhost attach。`windows/register-server-task.ps1` 把该 helper 注册为当
 
 如果桌面端自带的 server 支持 `serve --supervisor --server-root`，也可以把
 `ZCODE_SERVER_BIN` 指向它。
+
+## 卸载
+
+### Nix flake
+
+从 `environment.systemPackages` 移除相关包，或用 profile 卸载：
+
+```bash
+nix profile remove zcode-acp-native
+```
+
+然后重新构建系统或 profile。
+
+### NixOS 模块
+
+设置 `modules.zcode-acp-native.enable = false`（或移除 import），再运行
+`nixos-rebuild switch`。
+
+### Scoop
+
+```powershell
+scoop uninstall zcode-acp-native
+```
+
+如果这个 bucket 只为该包添加：
+
+```powershell
+scoop bucket rm scoop-air
+```
+
+### 通用 Linux
+
+```bash
+./linux/install.sh --uninstall
+```
+
+自定义 prefix 时传入同一个 prefix：
+
+```bash
+./linux/install.sh --prefix /usr/local --uninstall
+```
+
+### Windows
+
+```powershell
+./windows/install.ps1 -Uninstall
+```
+
+### 数据
+
+卸载只删除二进制。账号数据仍在 `~/.zcode`，自定义 root（例如 `~/.zcode-acp`）
+也不会被删除。需要彻底清理时手动删除这些目录。

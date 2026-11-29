@@ -16,6 +16,7 @@ resume: zcode-acp-tui --resume
 
 ```text
 acp:    zcode-acp-native --server-root ~/.zcode-acp/2/server
+resume: zcode-acp-tui --server-root ~/.zcode-acp/2/server --resume
 ```
 
 所有绑定指向同一个 `--server-root` 时，chat 和终端会共享 session。
