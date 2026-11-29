@@ -1,6 +1,6 @@
 [package]
 name = "zcode-acp-native"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2021"
 description = "Native ACP stdio bridge for a running zcode-server"
 license = "Apache-2.0"

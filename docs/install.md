@@ -62,13 +62,13 @@ the on-demand lifecycle.
 From a checkout of this repository, run the installer:
 
 ```bash
-ZCODE_ACP_VERSION=0.2.1 ./linux/install.sh
+ZCODE_ACP_VERSION=0.2.2 ./linux/install.sh
 ```
 
 Choose a prefix if needed:
 
 ```bash
-ZCODE_ACP_VERSION=0.2.1 ./linux/install.sh --prefix /usr/local
+ZCODE_ACP_VERSION=0.2.2 ./linux/install.sh --prefix /usr/local
 ```
 
 By default binaries go under `$HOME/.local/bin`. `linux/lib.sh` maps `uname -m`
@@ -97,13 +97,13 @@ From a checkout of this repository, the Apple Silicon and Intel installers
 behave the same:
 
 ```bash
-ZCODE_ACP_VERSION=0.2.1 ./macos/install.sh
+ZCODE_ACP_VERSION=0.2.2 ./macos/install.sh
 ```
 
 Custom prefix:
 
 ```bash
-ZCODE_ACP_VERSION=0.2.1 ./macos/install.sh --prefix /usr/local
+ZCODE_ACP_VERSION=0.2.2 ./macos/install.sh --prefix /usr/local
 ```
 
 The tarball contains `zcode-acp-native`, `zcode-acp-tui` and `martty`. Binaries
@@ -116,7 +116,7 @@ Each release publishes the vendor server runtime with the provider table already
 in place:
 
 ```bash
-ZCODE_ACP_VERSION=0.2.1
+ZCODE_ACP_VERSION=0.2.2
 curl -LO "https://github.com/desktop-tools-which-may-be-useful/zcode-acp-native/releases/download/v${ZCODE_ACP_VERSION}/zcode-server-x86_64-linux.tar.gz"
 tar -xzf zcode-server-x86_64-linux.tar.gz
 export ZCODE_SERVER_BIN="$PWD/zcode-server-x86_64-linux/bin/zcode"
@@ -149,7 +149,7 @@ scoop install zcode-acp-native
 From a checkout of this repository:
 
 ```powershell
-./windows/install.ps1 -Version 0.2.1
+./windows/install.ps1 -Version 0.2.2
 ```
 
 The installer verifies the release checksum and adds shims to the user PATH.

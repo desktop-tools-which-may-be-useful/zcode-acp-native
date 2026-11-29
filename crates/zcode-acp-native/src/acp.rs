@@ -69,6 +69,9 @@ struct Session {
     config: Vec<Value>,
     modes: Value,
     listen_id: u64,
+    /// A cancel stops the session runtime, which drops the server-side event
+    /// subscription. The next prompt must re-subscribe before sending.
+    needs_resubscribe: bool,
     model_defaults: HashMap<String, String>,
 }
 
@@ -350,6 +353,7 @@ impl Bridge {
                 config: config.clone(),
                 modes: modes.clone(),
                 listen_id,
+                needs_resubscribe: false,
                 model_defaults,
             },
         );
@@ -440,6 +444,7 @@ impl Bridge {
                 config: config.clone(),
                 modes: modes.clone(),
                 listen_id,
+                needs_resubscribe: false,
                 model_defaults,
             },
         );
@@ -560,6 +565,18 @@ impl Bridge {
             return Err(anyhow!("session/prompt: empty prompt"));
         }
 
+        // A cancel stopped the runtime that owned our event subscription.
+        // Re-subscribe before this turn, otherwise turn.completed is never
+        // delivered and the session/prompt reply never comes.
+        let needs_resubscribe = self
+            .sessions
+            .get(&session_id)
+            .map(|session| session.needs_resubscribe)
+            .unwrap_or(false);
+        if needs_resubscribe {
+            self.resubscribe(&session_id, &workspace).await;
+        }
+
         // A stopped resident runtime needs a reload before it accepts input.
         let _ = self
             .client
@@ -626,6 +643,12 @@ impl Bridge {
                 Duration::from_secs(15),
             )
             .await;
+        // stopSessionRuntime kills the runtime that owned the event stream.
+        // Mark the session so the next prompt re-subscribes; otherwise its
+        // turn.completed never arrives and the client hangs forever.
+        if let Some(session) = self.sessions.get_mut(session_id) {
+            session.needs_resubscribe = true;
+        }
         self.spawn_cancel_timeout(session_id, serial);
     }
 
@@ -986,6 +1009,38 @@ impl Bridge {
         self.listen_sessions
             .insert(listen_id, session_id.to_string());
         Ok(listen_id)
+    }
+
+    /// Replace a session's event subscription. `stopSessionRuntime` tears down
+    /// the runtime the old listener was attached to, so later turns need a
+    /// fresh listener to receive `turn.completed`.
+    async fn resubscribe(&mut self, session_id: &str, workspace: &str) {
+        let Some(session) = self.sessions.get_mut(session_id) else {
+            return;
+        };
+        let old = session.listen_id;
+        self.listen_sessions.remove(&old);
+        let _ = self.client.unsubscribe(old).await;
+        let params = json!({
+            "workspacePath": workspace,
+            "sessionId": session_id,
+            "deliveryKind": "desktop-continuous",
+            "includeSnapshot": false,
+        });
+        match self
+            .client
+            .listen("zcode-agent", "onDynamicSessionEvent", params)
+            .await
+        {
+            Ok(new_id) => {
+                session.listen_id = new_id;
+                session.needs_resubscribe = false;
+                self.listen_sessions.insert(new_id, session_id.to_string());
+            }
+            Err(error) => {
+                eprintln!("[zcode-acp-native] resubscribe failed: {error}");
+            }
+        }
     }
 
     pub async fn on_event(&mut self, event: Event) {
