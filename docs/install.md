@@ -72,6 +72,9 @@ By default binaries go under `$HOME/.local/bin`. `linux/lib.sh` maps `uname -m`
 to the release asset name, and the installer verifies `SHA256SUMS` before
 extracting.
 
+The release tarball contains `zcode-acp-native` only. Use Nix for
+`zcode-acp-tui` and `zcode-server`, or build them from source.
+
 ### Persistent server (optional)
 
 ```bash
@@ -108,7 +111,9 @@ The installer verifies the release checksum and adds shims to the user PATH.
 ### Terminal front end
 
 `zcode-acp-tui.ps1` mirrors the POSIX wrapper. It supports `login`, `--acp`,
-`--resume <id>` and a fresh TUI launch through Martty's Windows binary.
+`--resume <id>` and a fresh TUI launch through Martty's Windows binary. Like the
+POSIX wrapper, it accepts `--server-root` and `--zcode-server` before the
+subcommand; command-line values win over the environment.
 
 ### Local server
 
@@ -118,3 +123,57 @@ helper as a per-user logon task.
 
 If the desktop app's bundled server exposes `serve --supervisor --server-root`,
 point `ZCODE_SERVER_BIN` at it instead.
+
+## Uninstall
+
+### Nix flake
+
+Remove the packages from `environment.systemPackages`, or uninstall them from a
+profile:
+
+```bash
+nix profile remove zcode-acp-native
+```
+
+Then rebuild your system or profile.
+
+### NixOS module
+
+Set `modules.zcode-acp-native.enable = false` (or remove the import) and run
+`nixos-rebuild switch`.
+
+### Scoop
+
+```powershell
+scoop uninstall zcode-acp-native
+```
+
+If you added the bucket only for this package:
+
+```powershell
+scoop bucket rm scoop-air
+```
+
+### Generic Linux
+
+```bash
+./linux/install.sh --uninstall
+```
+
+With a custom prefix, pass the same prefix:
+
+```bash
+./linux/install.sh --prefix /usr/local --uninstall
+```
+
+### Windows
+
+```powershell
+./windows/install.ps1 -Uninstall
+```
+
+### Data
+
+Uninstalling removes binaries only. Account data stays under `~/.zcode`, and any
+custom roots (for example `~/.zcode-acp`) are left untouched. Delete those
+directories manually if you want a clean removal.

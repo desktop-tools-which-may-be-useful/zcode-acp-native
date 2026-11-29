@@ -17,6 +17,7 @@ both commands:
 
 ```text
 acp:    zcode-acp-native --server-root ~/.zcode-acp/2/server
+resume: zcode-acp-tui --server-root ~/.zcode-acp/2/server --resume
 ```
 
 Chat and terminal share sessions when every binding points at the same

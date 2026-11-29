@@ -1,9 +1,27 @@
 param(
   [string]$Version = '0.1.0',
-  [string]$InstallDir = "$env:LOCALAPPDATA\Programs\zcode-acp-native"
+  [string]$InstallDir = "$env:LOCALAPPDATA\Programs\zcode-acp-native",
+  [switch]$Uninstall
 )
 
 $ErrorActionPreference = 'Stop'
+
+if ($Uninstall) {
+  if (Test-Path $InstallDir) {
+    Remove-Item -Recurse -Force $InstallDir
+    Write-Host "Removed $InstallDir"
+  } else {
+    Write-Host "Not installed at $InstallDir"
+  }
+  $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+  if ($userPath) {
+    $entries = $userPath -split ';' | Where-Object { $_ -and $_ -ne $InstallDir }
+    [Environment]::SetEnvironmentVariable('Path', ($entries -join ';'), 'User')
+  }
+  Write-Host 'Data under %USERPROFILE%\.zcode is left untouched.'
+  exit 0
+}
+
 $asset = 'zcode-acp-native-x86_64-windows.zip'
 $base = 'https://github.com/desktop-tools-which-may-be-useful/zcode-acp-native/releases/download/v' + $Version
 $zip = Join-Path $env:TEMP $asset

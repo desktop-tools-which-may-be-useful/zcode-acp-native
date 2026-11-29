@@ -10,15 +10,41 @@ $native = Join-Path $exeDir 'zcode-acp-native.exe'
 $martty = Join-Path $exeDir 'martty.exe'
 $sessionRoot = Join-Path $env:USERPROFILE '.zcode\martty\sessions'
 
+# Same global flags as zcode-acp-native; command-line values win over env vars.
+$serverRoot = $env:ZCODE_ACP_SERVER_ROOT
+$zcodeServer = $env:ZCODE_SERVER_BIN
+$filtered = @()
+for ($i = 0; $i -lt $Rest.Count; $i++) {
+  $arg = $Rest[$i]
+  if ($arg -eq '--server-root') {
+    if ($i + 1 -ge $Rest.Count) { throw '--server-root needs a value' }
+    $i++
+    $serverRoot = $Rest[$i]
+  } elseif ($arg -like '--server-root=*') {
+    $serverRoot = $arg.Substring('--server-root='.Length)
+  } elseif ($arg -eq '--zcode-server') {
+    if ($i + 1 -ge $Rest.Count) { throw '--zcode-server needs a value' }
+    $i++
+    $zcodeServer = $Rest[$i]
+  } elseif ($arg -like '--zcode-server=*') {
+    $zcodeServer = $arg.Substring('--zcode-server='.Length)
+  } else {
+    $filtered += $arg
+  }
+}
+$Rest = $filtered
+if ($serverRoot) { $env:ZCODE_ACP_SERVER_ROOT = $serverRoot }
+if ($zcodeServer) { $env:ZCODE_SERVER_BIN = $zcodeServer }
+
 if (-not (Test-Path $native)) { throw "missing $native" }
 
 if ($Rest.Count -gt 0 -and $Rest[0] -eq 'login') {
-  & $native login @($Rest[1..($Rest.Count - 1)])
+  & $native login @($Rest | Select-Object -Skip 1)
   exit $LASTEXITCODE
 }
 
 if ($Rest.Count -gt 0 -and $Rest[0] -eq '--acp') {
-  $argsOut = @($Rest[1..($Rest.Count - 1)])
+  $argsOut = @($Rest | Select-Object -Skip 1)
   $resume = $env:ZCODE_ACP_TUI_RESUME_SESSION
   if (-not $resume) {
     & $native @argsOut
@@ -45,7 +71,7 @@ New-Item -ItemType Directory -Force $sessionRoot | Out-Null
 if ($Rest.Count -ge 2 -and $Rest[0] -eq '--resume') {
   $env:ZCODE_ACP_TUI_RESUME_SESSION = $Rest[1]
   $tuiArgs = @('--agent', 'zcode-acp-tui', '--agent-arg', '--acp', '--session-root', $sessionRoot)
-  if ($Rest.Count -gt 2) { $tuiArgs += $Rest[2..($Rest.Count - 1)] }
+  if ($Rest.Count -gt 2) { $tuiArgs += @($Rest | Select-Object -Skip 2) }
   & $martty @tuiArgs
   exit $LASTEXITCODE
 }

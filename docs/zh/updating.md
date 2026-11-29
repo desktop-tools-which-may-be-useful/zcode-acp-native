@@ -39,6 +39,10 @@ ZCODE_ACP_VERSION=<version> ./linux/install.sh
 下载新的 release zip，按 [安装](./install.md#windows) 的说明运行安装器。它会校验
 checksum，并替换 `%LOCALAPPDATA%\Programs\zcode-acp-native` 下的 shim。
 
+## 卸载
+
+见 [安装 → 卸载](./install.md#卸载)。
+
 ## 维护者：源码 pin
 
 `nix/sources.nix` 是 ZCode 桌面 AppImage 与 server 归档版本/哈希的唯一来源。
