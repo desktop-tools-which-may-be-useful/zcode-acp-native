@@ -35,11 +35,24 @@ ZCODE_ACP_VERSION=<version> ./linux/install.sh
 The installer fetches the matching release tarball and replaces the binaries in
 `$HOME/.local/bin`.
 
+## macOS
+
+Re-run the installer with the new version:
+
+```bash
+ZCODE_ACP_VERSION=<version> ./macos/install.sh
+```
+
 ## Windows installer
 
 Download the new release zip and run the installer described in
 [Install](./install.md#windows). It verifies the checksum and replaces the shims
 in `%LOCALAPPDATA%\Programs\zcode-acp-native`.
+
+## zcode-server
+
+Download the new `zcode-server-*` tarball and point `ZCODE_SERVER_BIN` at the new
+`bin/zcode`. The data root is unchanged.
 
 ## Uninstall
 

@@ -30,6 +30,9 @@ Supported systems:
 AppImage. `zcode-server` has an unfree license; allow it explicitly in
 `nixpkgs.config`.
 
+The standalone macOS release also ships `zcode-acp-tui` and `martty`; see
+[macOS](#macos) below.
+
 ## NixOS module
 
 Import `inputs.zcode-acp-native.nixosModules.default` and enable:
@@ -56,24 +59,25 @@ the on-demand lifecycle.
 
 ## Generic Linux
 
-Download a release tarball and run the installer:
+From a checkout of this repository, run the installer:
 
 ```bash
-ZCODE_ACP_VERSION=0.1.0 ./linux/install.sh
+ZCODE_ACP_VERSION=0.2.0 ./linux/install.sh
 ```
 
 Choose a prefix if needed:
 
 ```bash
-ZCODE_ACP_VERSION=0.1.0 ./linux/install.sh --prefix /usr/local
+ZCODE_ACP_VERSION=0.2.0 ./linux/install.sh --prefix /usr/local
 ```
 
 By default binaries go under `$HOME/.local/bin`. `linux/lib.sh` maps `uname -m`
 to the release asset name, and the installer verifies `SHA256SUMS` before
 extracting.
 
-The release tarball contains `zcode-acp-native` only. Use Nix for
-`zcode-acp-tui` and `zcode-server`, or build them from source.
+The release tarball contains `zcode-acp-native`, `zcode-acp-tui` and `martty`;
+the installer puts all three in `$BIN_DIR`. `zcode-server` is a separate asset,
+see [zcode-server](#zcode-server).
 
 ### Persistent server (optional)
 
@@ -87,11 +91,51 @@ systemctl --user enable --now zcode-server@server
 Only do this if you want a persistent server root. The bridge normally starts
 one on demand.
 
+## macOS
+
+From a checkout of this repository, the Apple Silicon and Intel installers
+behave the same:
+
+```bash
+ZCODE_ACP_VERSION=0.2.0 ./macos/install.sh
+```
+
+Custom prefix:
+
+```bash
+ZCODE_ACP_VERSION=0.2.0 ./macos/install.sh --prefix /usr/local
+```
+
+The tarball contains `zcode-acp-native`, `zcode-acp-tui` and `martty`. Binaries
+are installed under `$HOME/.local/bin` by default. They are not notarized; if
+macOS blocks one, allow it in System Settings > Privacy & Security.
+
+## zcode-server
+
+Each release publishes the vendor server runtime with the provider table already
+in place:
+
+```bash
+ZCODE_ACP_VERSION=0.2.0
+curl -LO "https://github.com/desktop-tools-which-may-be-useful/zcode-acp-native/releases/download/v${ZCODE_ACP_VERSION}/zcode-server-x86_64-linux.tar.gz"
+tar -xzf zcode-server-x86_64-linux.tar.gz
+export ZCODE_SERVER_BIN="$PWD/zcode-server-x86_64-linux/bin/zcode"
+```
+
+Use `aarch64-linux`, `x86_64-macos` or `aarch64-macos` for the other platforms.
+The archive includes `runtime/provider/zcode-builtin.json`; without it the
+vendor server cannot locate its provider table. `ZCODE_SERVER_BIN` only selects
+the executable; the bridge still owns the `--server-root` lifecycle.
+
 ## Windows
 
 The vendor publishes a Windows desktop app but no standalone `zcode-server`
 archive. Windows uses native `zcode-acp-native` / `zcode-acp-tui` plus a local
 server from WSL2 or the desktop app's bundled runtime.
+
+The x86_64 zip includes `zcode-acp-native`, the TUI wrapper and `martty.exe`.
+The arm64 zip is native-only; use it with an external ACP client or an existing
+Martty install.
 
 ### Scoop
 
@@ -102,8 +146,10 @@ scoop install zcode-acp-native
 
 ### PowerShell installer
 
+From a checkout of this repository:
+
 ```powershell
-./windows/install.ps1 -Version 0.1.0
+./windows/install.ps1 -Version 0.2.0
 ```
 
 The installer verifies the release checksum and adds shims to the user PATH.

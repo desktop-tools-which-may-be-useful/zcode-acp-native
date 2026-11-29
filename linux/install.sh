@@ -5,7 +5,7 @@ SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # shellcheck source=./lib.sh
 . "$SCRIPT_DIR/lib.sh"
 
-VERSION=${ZCODE_ACP_VERSION:-0.1.0}
+VERSION=${ZCODE_ACP_VERSION:-0.2.0}
 PREFIX=${HOME}/.local
 UNINSTALL=0
 
@@ -50,15 +50,17 @@ while [ $# -gt 0 ]; do
 done
 
 BIN_DIR="$PREFIX/bin"
-BIN="$BIN_DIR/zcode-acp-native"
 
 if [ "$UNINSTALL" -eq 1 ]; then
-  if [ -e "$BIN" ]; then
-    rm -f "$BIN"
-    echo "Removed $BIN"
-  else
-    echo "Not installed at $BIN"
-  fi
+  found=0
+  for name in zcode-acp-native zcode-acp-tui martty; do
+    if [ -e "$BIN_DIR/$name" ]; then
+      rm -f "$BIN_DIR/$name"
+      echo "Removed $BIN_DIR/$name"
+      found=1
+    fi
+  done
+  [ "$found" -eq 1 ] || echo "Not installed in $BIN_DIR"
   echo "Data under ~/.zcode and ~/.zcode-acp is left untouched."
   exit 0
 fi
@@ -89,7 +91,14 @@ fi
 
 mkdir -p "$BIN_DIR"
 tar -xzf "$ARCHIVE" -C "$TMP_DIR"
-install -m 0755 "$TMP_DIR/zcode-acp-native" "$BIN"
+installed=0
+for name in zcode-acp-native zcode-acp-tui martty; do
+  if [ -f "$TMP_DIR/$name" ]; then
+    install -m 0755 "$TMP_DIR/$name" "$BIN_DIR/$name"
+    echo "Installed $name to $BIN_DIR"
+    installed=1
+  fi
+done
+[ "$installed" -eq 1 ] || { echo "archive did not contain any binaries" >&2; exit 1; }
 
-echo "Installed zcode-acp-native to $BIN_DIR"
 echo "Add $BIN_DIR to PATH if needed."

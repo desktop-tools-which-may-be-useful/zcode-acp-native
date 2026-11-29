@@ -34,6 +34,19 @@ ZCODE_ACP_VERSION=<version> ./linux/install.sh
 
 安装脚本会下载对应 release 的 tarball，并替换 `$HOME/.local/bin` 下的二进制。
 
+## macOS
+
+用目标版本重新运行安装脚本：
+
+```bash
+ZCODE_ACP_VERSION=<version> ./macos/install.sh
+```
+
+## zcode-server
+
+下载新的 `zcode-server-*` tarball，把 `ZCODE_SERVER_BIN` 指向新的 `bin/zcode`。
+数据 root 不变。
+
 ## Windows 安装器
 
 下载新的 release zip，按 [安装](./install.md#windows) 的说明运行安装器。它会校验

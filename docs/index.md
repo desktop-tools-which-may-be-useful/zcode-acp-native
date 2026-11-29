@@ -38,7 +38,7 @@ features:
     link: /usage
     linkText: Open the terminal UI
   - title: Install your way
-    details: Nix flake, NixOS module, Scoop, generic Linux installer or Windows installer.
+    details: Nix flake, NixOS module, Scoop, Linux/macOS installers or Windows installer.
     link: /install
     linkText: Choose an install path
 ---

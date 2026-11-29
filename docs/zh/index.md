@@ -38,7 +38,7 @@ features:
     link: /zh/usage
     linkText: 打开终端 UI
   - title: 按你的方式安装
-    details: Nix flake、NixOS 模块、Scoop、通用 Linux 安装脚本或 Windows 安装器。
+    details: Nix flake、NixOS 模块、Scoop、Linux/macOS 安装脚本或 Windows 安装器。
     link: /zh/install
     linkText: 选择安装方式
 ---

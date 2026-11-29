@@ -43,11 +43,25 @@ With a custom prefix, pass the same prefix:
 ./linux/install.sh --prefix /usr/local --uninstall
 ```
 
+## macOS
+
+```bash
+./macos/install.sh --uninstall
+```
+
+With a custom prefix, pass the same prefix.
+
 ## Windows
 
 ```powershell
 ./windows/install.ps1 -Uninstall
 ```
+
+## Server
+
+The `zcode-server-*` tarball is a directory, not an installed package. Remove the
+extracted directory. Account data under its `--server-root` is separate; see
+[Data](#data).
 
 ## Data
 
