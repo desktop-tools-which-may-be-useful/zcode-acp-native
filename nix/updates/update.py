@@ -56,7 +56,7 @@ def prefetch(url: str) -> str:
 
 
 def section(content: str, group: str, system: str) -> tuple[int, int]:
-    group_match = re.search(rf"^{group} = \{{", content, re.M)
+    group_match = re.search(rf"^\s*{group} = \{{", content, re.M)
     if not group_match:
         raise SystemExit(f"sources.nix has no {group} section")
     arch_match = re.search(rf"^    {re.escape(system)} = \{{", content[group_match.end():], re.M)
